@@ -71,6 +71,7 @@ dependencies = [
     "yt-dlp>=2024.1.1",
     "mutagen>=1.46",
     "tqdm>=4.64",
+    "tzdata; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

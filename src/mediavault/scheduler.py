@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 try:
@@ -117,11 +117,15 @@ def resolve_tz(tz_name: Optional[str], windows: Optional[List[Dict[str, Any]]] =
     name = tz_name or None
     if not name and windows:
         name = windows[0].get("tz")
-    if name and ZoneInfo is not None:
-        try:
-            return ZoneInfo(str(name))
-        except Exception as exc:
-            raise ValueError(f"Unknown time zone: {name}") from exc
+    if name:
+        key = str(name).strip()
+        if key.lower() in {"utc", "z", "gmt", "etc/utc", "etc/gmt"}:
+            return timezone.utc
+        if ZoneInfo is not None:
+            try:
+                return ZoneInfo(key)
+            except Exception as exc:
+                raise ValueError(f"Unknown time zone: {name}") from exc
     return datetime.now().astimezone().tzinfo
 
 
