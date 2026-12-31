@@ -1,0 +1,14 @@
+.git
+.github
+build
+dist
+site
+docs
+tests
+*.egg-info
+__pycache__
+*.pyc
+.venv
+venv
+.env
+.dockerignore

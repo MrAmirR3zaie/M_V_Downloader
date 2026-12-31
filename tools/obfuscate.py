@@ -68,6 +68,20 @@ DEFAULT_MODULES = (
     "completion.py",
     "vault.py",
     "health.py",
+    "aio.py",
+    "autostart.py",
+    "cloud.py",
+    "crypto.py",
+    "events.py",
+    "presets.py",
+    "quality.py",
+    "retry.py",
+    "rss.py",
+    "storage.py",
+    "sync.py",
+    "tray.py",
+    "webhook.py",
+    "gui.py",
 )
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", ".DS_Store", "*.egg-info")
 

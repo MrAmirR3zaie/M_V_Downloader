@@ -1146,7 +1146,7 @@ def test_cli_edit_new_actions(tmp_path, capsys, monkeypatch):
 
 
 def test_package_exports_and_version():
-    assert mediavault.__version__ == "2.3.0"
+    assert mediavault.__version__ == "2.4.0"
     for name in (
         "CookieVault", "TranslationMemory", "download_in_chunks", "summarize_text", "build_chapters",
         "detect_language", "search_subtitles", "health_check", "report_issue_url", "completion_script",

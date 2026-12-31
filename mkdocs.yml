@@ -1,10 +1,25 @@
 site_name: MediaVault
 site_description: Download music, video, audio and subtitles with yt-dlp.
-site_url: https://github.com/MrAmirR3zaie
-repo_url: https://github.com/MrAmirR3zaie
+site_url: https://github.com/MrAmirR3zaie/M_V_Downloader
+repo_url: https://github.com/MrAmirR3zaie/M_V_Downloader
 nav:
   - Home: index.md
-  - API: api.md
+  - Installation: installation.md
+  - Quick start: quickstart.md
+  - CLI reference: cli.md
+  - Desktop window: gui.md
+  - Library and async API: library.md
+  - REST API: rest-api.md
+  - Configuration: configuration.md
+  - Examples: examples.md
+  - Security: security.md
+  - Troubleshooting: troubleshooting.md
+  - FAQ: faq.md
+  - Docker: docker.md
+  - Release notes: release-notes.md
+  - Migration: migration.md
+  - Developer guide: developer.md
+  - Old API reference: api.md
   - Privacy: privacy.md
   - Legal: legal.md
   - فارسی: fa/index.md

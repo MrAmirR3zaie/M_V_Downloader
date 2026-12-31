@@ -11,43 +11,59 @@ Author: **MrAmirRezaie** · GitHub: [MrAmirR3zaie](https://github.com/MrAmirR3za
 pip install mediavault
 ```
 
-ffmpeg is needed for audio extraction, merging, GIF and video edits. Optional Whisper
-transcription needs `pip install "mediavault[whisper]"`.
+Optional extras: `mediavault[crypto]`, `mediavault[cloud]`, `mediavault[tray]`,
+`mediavault[gui]`, `mediavault[whisper]`, `mediavault[all]`.
+See [Installation](installation.md).
 
 ## Quick start
 
 ```python
 from mediavault import MVDownloader
 
-dl = MVDownloader(output_dir="downloads", progress_hook=None)
+dl = MVDownloader(output_dir="downloads")
 print(dl.music("https://www.youtube.com/watch?v=XXXX", fmt="mp3").path)
 ```
 
 ```bash
-mediavault video "URL" -r 1080 --embed-subs --sub-langs en,fa
+mediavault video "URL" -r 1080 --quality-profile iphone
 mediavault playlist "URL" -f mp3 --items 1:10 --match-title python
 mediavault queue add "URL1" "URL2" -t music -f mp3
 mediavault queue run -n 3 --retry-failed
-mediavault dry-run video "URL"
+mediavault gui
+mediavault serve --host 127.0.0.1 --port 8765
 ```
 
-## New in 2.2.0
+## New in 2.4.0
 
-See the sections below and the CLI `--help` output for every command.
+- Desktop window with live progress, queue, history, settings, optional drag and drop and
+  tray icon
+- Smart quality profiles and saved presets
+- RSS and podcast subscriptions with scheduled checks
+- Playlist and channel sync that downloads only new items
+- Event system, webhooks with HMAC signing, retry policy with backoff
+- Async library API (`AsyncMVDownloader`)
+- AES-GCM file and folder encryption (optional `cryptography`)
+- Cloud backup to WebDAV, Dropbox, Google Drive and S3 (optional `boto3`)
+- Storage manager: disk usage, duplicates, large and temp files
+- Config export and import with secret redaction
+- REST API auth, rate limit, OpenAPI, pagination, async jobs, files endpoint
+- Conversion presets, subtitle format conversion, extra ffmpeg edits
+- Autostart on Linux, macOS and Windows
+- Self update of MediaVault (`mediavault update --app`) with rollback
+- Dockerfile and compose file, more docs, more tests
 
-- Terminal progress bar and `--dry-run`
-- Playlist range (`--items`) and filters (`--match-title`, `--min-duration`, `--max-duration`)
-- Channel downloads
-- Persistent download queue with resume: `queue add / list / run / clear / remove / retry`
-- Live stream recording: `live`
-- GIF: `gif`, and local ffmpeg edits: `edit speed|crop|watermark|loudnorm|...`
-- Lyrics (LRCLIB): `lyrics`
-- Subtitle translation: `translate-subs`
-- Speech to text: `transcript` (Whisper)
-- Comments: `comments`
-- Notifications: desktop and Telegram (`--notify-system`, `--telegram`)
-- Proxy and User-Agent rotation (`--proxies`, `--user-agents`)
-- Better error hints, auto update of yt-dlp (`update`), optional ffmpeg install (`update --ffmpeg`)
-- Plugins: `mediavault plugins`
-- Simple desktop window: `gui`; local web page and REST API: `serve`
-- CI workflow and docs
+See [Release notes](release-notes.md) for the full list and [Migration](migration.md) for
+upgrade notes.
+
+## More
+
+- [Quick start](quickstart.md)
+- [CLI reference](cli.md)
+- [Library and async API](library.md)
+- [REST API](rest-api.md)
+- [Configuration](configuration.md)
+- [Examples](examples.md)
+- [Docker](docker.md)
+- [FAQ](faq.md)
+- [Troubleshooting](troubleshooting.md)
+- [فارسی](fa/index.md)

@@ -42,7 +42,28 @@ DEFAULTS: Dict[str, Any] = {
     "telegram_token": None,
     "telegram_chat_id": None,
     "plugins_dir": None,
+    "quality_profile": None,
+    "webhook_url": None,
+    "webhook_secret": None,
+    "retry_base_delay": 0.5,
+    "retry_max_delay": 8.0,
+    "min_free_space_mb": 0,
+    "rss_interval": 60,
+    "sync_interval": 60,
+    "backup_provider": None,
+    "backup_url": None,
+    "backup_user": None,
+    "backup_remote_dir": "",
+    "minimize_to_tray": False,
 }
+
+# Keys that must not be exported or written to logs in clear text.
+SENSITIVE_KEYS = (
+    "telegram_token",
+    "webhook_secret",
+    "proxy",
+)
+REDACTED = "***"
 
 
 def default_config_path() -> Path:
@@ -112,3 +133,98 @@ class Config:
 
     def __setitem__(self, key: str, value: Any) -> None:
         self.set(key, value)
+
+    # ------------------------------------------------------- backup and sync
+def redact_config(values: Dict[str, Any], keep_secrets: bool = False) -> Dict[str, Any]:
+    """Return a copy of *values* with sensitive settings removed or hidden."""
+    result = dict(values)
+    if keep_secrets:
+        return result
+    for key in SENSITIVE_KEYS:
+        if key in result and result[key]:
+            result[key] = REDACTED
+    if result.get("telegram_chat_id"):
+        result["telegram_chat_id"] = str(result["telegram_chat_id"])
+    return result
+
+
+def export_config(
+    path: Optional[os.PathLike[str] | str] = None,
+    *,
+    include_secrets: bool = False,
+    config_path: Optional[os.PathLike[str] | str] = None,
+) -> Dict[str, Any]:
+    """Write the settings to a JSON file for backup or moving to another device.
+
+    Secrets are hidden unless *include_secrets* is True.
+    """
+    import time as _time
+
+    config = Config(config_path)
+    payload: Dict[str, Any] = {
+        "format": "mediavault-config",
+        "version": 1,
+        "exported_at": _time.strftime("%Y-%m-%d %H:%M:%S"),
+        "settings": redact_config(config.as_dict(), keep_secrets=include_secrets),
+    }
+    if path:
+        target = Path(path).expanduser()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        payload["path"] = str(target)
+    return payload
+
+
+def import_config(
+    source: Dict[str, Any] | os.PathLike[str] | str,
+    *,
+    merge: bool = True,
+    config_path: Optional[os.PathLike[str] | str] = None,
+) -> Dict[str, Any]:
+    """Load settings from an export file or dict.
+
+    With *merge* True only keys that exist in DEFAULTS are changed. Redacted
+    secrets (``***``) and missing secrets keep their local value. Unknown keys
+    are reported, not applied.
+    """
+    if isinstance(source, (str, os.PathLike)):
+        file_path = Path(source).expanduser()
+        try:
+            data = json.loads(file_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ConfigError(f"Cannot read config export {file_path}: {exc}") from exc
+    else:
+        data = dict(source)
+    settings = data.get("settings") if isinstance(data.get("settings"), dict) else data
+    if not isinstance(settings, dict):
+        raise ConfigError("Config export must contain a settings object.")
+    config = Config(config_path)
+    current = config.as_dict()
+    changed: Dict[str, Any] = {}
+    skipped: Dict[str, str] = {}
+    conflicts: Dict[str, Dict[str, Any]] = {}
+    unknown: list[str] = []
+    preserved: list[str] = []
+    for key, value in settings.items():
+        if key not in DEFAULTS:
+            unknown.append(str(key))
+            continue
+        if value == REDACTED:
+            preserved.append(key)
+            continue
+        if key in SENSITIVE_KEYS and value in (None, ""):
+            preserved.append(key)
+            continue
+        if merge and current.get(key) not in (None, "", DEFAULTS.get(key)) and current.get(key) != value:
+            conflicts[key] = {"local": current.get(key), "imported": value}
+        changed[key] = value
+    config.update(changed)
+    return {
+        "ok": True,
+        "applied": sorted(changed),
+        "skipped": skipped,
+        "conflicts": conflicts,
+        "unknown": unknown,
+        "preserved": sorted(preserved),
+        "path": str(config.path),
+    }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from typing import List, Optional, Sequence, Union
+from typing import Dict, List, Optional, Sequence, Union
 
 from .exceptions import FFmpegNotFoundError, MVDError
 from .utils import check_ffmpeg, find_ffmpeg
@@ -158,8 +158,12 @@ def add_watermark(
     margin: int = 10,
     opacity: float = 1.0,
     ffmpeg_location: Optional[str] = None,
+    scale: Optional[float] = None,
 ) -> Path:
-    """Overlay a logo image on the video."""
+    """Overlay a logo image on the video.
+
+    *scale* resizes the logo relative to its own size, e.g. ``0.5`` or ``1.5``.
+    """
     source = _check_src(src)
     logo = _check_src(image)
     target = Path(dst).expanduser()
@@ -172,8 +176,14 @@ def add_watermark(
         "center": "(W-w)/2:(H-h)/2",
     }
     overlay = positions.get(position, positions["bottom-right"])
-    chain = "[1:v]format=rgba,colorchannelmixer=aa={:.2f}[wm];[0:v][wm]overlay={}".format(
-        max(0.0, min(1.0, float(opacity))), overlay
+    scale_filter = ""
+    if scale is not None:
+        factor = float(scale)
+        if factor <= 0:
+            raise MVDError("Watermark scale must be positive")
+        scale_filter = f"scale=iw*{factor:g}:-1,"
+    chain = "[1:v]{}format=rgba,colorchannelmixer=aa={:.2f}[wm];[0:v][wm]overlay={}".format(
+        scale_filter, max(0.0, min(1.0, float(opacity))), overlay
     )
     run_ffmpeg(
         ["-i", source, "-i", logo, "-filter_complex", chain, "-c:a", "copy", target],
@@ -677,9 +687,325 @@ def convert_media(
     return target
 
 
+def _probe_media(src: PathLike, ffmpeg_location: Optional[str] = None) -> dict:
+    """Read duration and stream presence from ffmpeg's info output."""
+    import re as _re
+    import subprocess as _subprocess
+
+    source = _check_src(src)
+    binary = require_ffmpeg(ffmpeg_location)
+    try:
+        proc = _subprocess.run(
+            [binary, "-hide_banner", "-i", str(source)],
+            stdout=_subprocess.PIPE,
+            stderr=_subprocess.PIPE,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, _subprocess.SubprocessError) as exc:
+        raise MVDError(f"ffmpeg failed to start: {exc}") from exc
+    info = (proc.stderr or "") + (proc.stdout or "")
+    duration = 0.0
+    match = _re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", info)
+    if match:
+        hours, minutes, seconds = match.groups()
+        duration = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    return {
+        "duration": duration,
+        "has_video": "Video:" in info,
+        "has_audio": "Audio:" in info,
+    }
+
+
+def probe_duration(src: PathLike, ffmpeg_location: Optional[str] = None) -> float:
+    """Return the duration of a media file in seconds."""
+    return float(_probe_media(src, ffmpeg_location)["duration"])
+
+
+def detect_silence(
+    src: PathLike,
+    threshold_db: float = -35.0,
+    min_duration: float = 0.5,
+    ffmpeg_location: Optional[str] = None,
+) -> List[dict]:
+    """Find silent ranges in an audio or video file (before removing them)."""
+    import re as _re
+    import subprocess as _subprocess
+
+    source = _check_src(src)
+    if min_duration <= 0:
+        raise MVDError("min_duration must be positive")
+    binary = require_ffmpeg(ffmpeg_location)
+    threshold = f"{float(threshold_db):g}dB"
+    command = [
+        binary, "-hide_banner", "-i", str(source),
+        "-af", f"silencedetect=noise={threshold}:d={min_duration}",
+        "-f", "null", "-",
+    ]
+    try:
+        proc = _subprocess.run(
+            command, stdout=_subprocess.PIPE, stderr=_subprocess.PIPE, text=True, timeout=300
+        )
+    except (OSError, _subprocess.SubprocessError) as exc:
+        raise MVDError(f"ffmpeg failed to start: {exc}") from exc
+    output = proc.stderr or ""
+    ranges: List[dict] = []
+    start: Optional[float] = None
+    for line in output.splitlines():
+        start_match = _re.search(r"silence_start:\s*(-?\d+(?:\.\d+)?)", line)
+        if start_match:
+            start = max(0.0, float(start_match.group(1)))
+            continue
+        end_match = _re.search(r"silence_end:\s*(-?\d+(?:\.\d+)?)", line)
+        if end_match:
+            end = float(end_match.group(1))
+            if start is not None and end > start:
+                ranges.append({"start": round(start, 3), "end": round(end, 3), "duration": round(end - start, 3)})
+            start = None
+    return ranges
+
+
+def cut_segments(
+    src: PathLike,
+    dst: PathLike,
+    segments: Sequence[Sequence[object]],
+    mode: str = "keep",
+    ffmpeg_location: Optional[str] = None,
+) -> Path:
+    """Keep or remove several time ranges in one pass.
+
+    *segments* is a list of ``(start, end)`` values (seconds or ``1:30``).
+    ``mode="keep"`` keeps only these ranges; ``mode="remove"`` removes them.
+    """
+    from .utils import parse_time
+
+    source = _check_src(src)
+    target = Path(dst).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    mode_norm = str(mode or "keep").lower()
+    if mode_norm not in ("keep", "remove"):
+        raise MVDError("mode must be keep or remove")
+    if not segments:
+        raise MVDError("segments must not be empty")
+    parsed: List[tuple[float, float]] = []
+    for pair in segments:
+        if len(pair) != 2:
+            raise MVDError("Each segment needs a start and an end time.")
+        start = parse_time(pair[0])
+        end = parse_time(pair[1])
+        if end <= start:
+            raise MVDError("Segment end must be after start.")
+        parsed.append((start, end))
+    parsed.sort()
+    info = _probe_media(source, ffmpeg_location)
+    duration = info["duration"]
+
+    if mode_norm == "remove":
+        if duration <= 0:
+            raise MVDError("Cannot read the media duration for remove mode.")
+        kept: List[tuple[float, float]] = []
+        cursor = 0.0
+        for start, end in parsed:
+            if start > cursor:
+                kept.append((cursor, min(start, duration)))
+            cursor = max(cursor, end)
+        if cursor < duration:
+            kept.append((cursor, duration))
+        parsed = [(start, end) for start, end in kept if end > start]
+        if not parsed:
+            raise MVDError("All of the media would be removed.")
+
+    parts: List[str] = []
+    labels: List[str] = []
+    for index, (start, end) in enumerate(parsed):
+        parts.append(
+            f"[0:v]trim=start={start:.3f}:end={end:.3f},setpts=PTS-STARTPTS[v{index}]"
+            if info["has_video"]
+            else None
+        )
+        parts.append(
+            f"[0:a]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[a{index}]"
+            if info["has_audio"]
+            else None
+        )
+        if info["has_video"] and info["has_audio"]:
+            labels.append(f"[v{index}][a{index}]")
+        elif info["has_video"]:
+            labels.append(f"[v{index}]")
+        else:
+            labels.append(f"[a{index}]")
+    graph = ";".join(part for part in parts if part)
+    graph += f";{''.join(labels)}concat=n={len(parsed)}:v={1 if info['has_video'] else 0}:a={1 if info['has_audio'] else 0}[vout]"
+    if not info["has_audio"]:
+        graph = graph.replace("[vout]", "[vout]")
+    args: List[object] = ["-i", source, "-filter_complex", graph, "-map", "[vout]"]
+    if info["has_audio"]:
+        args += ["-map", "[vout]", "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-c:a", "aac", "-b:a", "192k"]
+    else:
+        args += ["-c:v", "libx264", "-crf", "20", "-preset", "medium"]
+    args.append(target)
+    # concat with one output label for both streams needs only one [vout] map.
+    if info["has_video"] and info["has_audio"]:
+        args = ["-i", source, "-filter_complex", graph, "-map", "[vout]",
+                "-c:v", "libx264", "-crf", "20", "-preset", "medium",
+                "-c:a", "aac", "-b:a", "192k", target]
+    run_ffmpeg(args, ffmpeg_location)
+    return target
+
+
+def change_aspect_ratio(
+    src: PathLike,
+    dst: PathLike,
+    ratio: str = "16:9",
+    height: int = 1080,
+    mode: str = "pad",
+    color: str = "black",
+    ffmpeg_location: Optional[str] = None,
+) -> Path:
+    """Fit a video into another aspect ratio (pad adds bars, crop cuts edges)."""
+    source = _check_src(src)
+    target = Path(dst).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    mode_norm = str(mode or "pad").lower()
+    if mode_norm not in ("pad", "crop"):
+        raise MVDError("mode must be pad or crop")
+    text = str(ratio or "16:9").replace("x", ":")
+    try:
+        left, right = (float(part) for part in text.split(":", 1))
+    except ValueError as exc:
+        raise MVDError("ratio must look like 16:9") from exc
+    if left <= 0 or right <= 0:
+        raise MVDError("ratio values must be positive")
+    out_h = max(2, int(int(height) // 2) * 2)
+    out_w = max(2, int(round(out_h * left / right / 2.0)) * 2)
+    if mode_norm == "pad":
+        vf = (
+            f"scale={out_w}:{out_h}:force_original_aspect_ratio=decrease,"
+            f"pad={out_w}:{out_h}:(ow-iw)/2:(oh-ih)/2:color={color}"
+        )
+    else:
+        vf = f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h}"
+    run_ffmpeg(
+        ["-i", source, "-vf", vf, "-c:v", "libx264", "-crf", "23", "-preset", "medium",
+         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", target],
+        ffmpeg_location,
+    )
+    return target
+
+
+SOCIAL_RATIOS = {
+    "tiktok": ("9:16", 1920),
+    "reels": ("9:16", 1920),
+    "shorts": ("9:16", 1920),
+    "vertical": ("9:16", 1920),
+    "instagram": ("1:1", 1080),
+    "square": ("1:1", 1080),
+    "youtube": ("16:9", 1080),
+    "twitter": ("16:9", 1080),
+    "x": ("16:9", 1080),
+}
+
+
+def social_preset(
+    src: PathLike,
+    dst: PathLike,
+    platform: str = "tiktok",
+    ffmpeg_location: Optional[str] = None,
+) -> Path:
+    """Make a video ready for a social network (ratio, crop and H.264 MP4)."""
+    key = str(platform or "tiktok").strip().lower()
+    if key not in SOCIAL_RATIOS:
+        raise MVDError(f"Unknown social platform {platform!r}. Use one of {', '.join(sorted(SOCIAL_RATIOS))}.")
+    ratio, height = SOCIAL_RATIOS[key]
+    return change_aspect_ratio(
+        src, dst, ratio=ratio, height=height, mode="crop", ffmpeg_location=ffmpeg_location
+    )
+
+
+def fade(
+    src: PathLike,
+    dst: PathLike,
+    fade_in: float = 1.0,
+    fade_out: float = 1.0,
+    ffmpeg_location: Optional[str] = None,
+) -> Path:
+    """Add a fade-in at the start and a fade-out at the end."""
+    source = _check_src(src)
+    target = Path(dst).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if fade_in < 0 or fade_out < 0:
+        raise MVDError("fade values must not be negative")
+    info = _probe_media(source, ffmpeg_location)
+    duration = info["duration"]
+    filters: List[str] = []
+    audio_filters: List[str] = []
+    if fade_in > 0:
+        if info["has_video"]:
+            filters.append(f"fade=t=in:st=0:d={float(fade_in):.3f}")
+        if info["has_audio"]:
+            audio_filters.append(f"afade=t=in:st=0:d={float(fade_in):.3f}")
+    if fade_out > 0:
+        if duration <= 0:
+            raise MVDError("Cannot read the media duration for fade-out.")
+        start = max(0.0, duration - float(fade_out))
+        if info["has_video"]:
+            filters.append(f"fade=t=out:st={start:.3f}:d={float(fade_out):.3f}")
+        if info["has_audio"]:
+            audio_filters.append(f"afade=t=out:st={start:.3f}:d={float(fade_out):.3f}")
+    args: List[object] = ["-i", source]
+    if filters:
+        args += ["-vf", ",".join(filters)]
+    if audio_filters:
+        args += ["-af", ",".join(audio_filters)]
+    if filters:
+        args += ["-c:v", "libx264", "-crf", "20", "-preset", "medium"]
+    else:
+        args += ["-c:v", "copy"]
+    if audio_filters:
+        args += ["-c:a", "aac", "-b:a", "192k"]
+    args.append(target)
+    run_ffmpeg(args, ffmpeg_location)
+    return target
+
+
+def convert_codec(
+    src: PathLike,
+    dst: PathLike,
+    video_codec: str = "libx264",
+    audio_codec: str = "aac",
+    crf: Optional[int] = 23,
+    preset: str = "medium",
+    ffmpeg_location: Optional[str] = None,
+) -> Path:
+    """Re-encode a video with another codec."""
+    source = _check_src(src)
+    target = Path(dst).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    info = _probe_media(source, ffmpeg_location)
+    args: List[object] = ["-i", source]
+    if info["has_video"]:
+        args += ["-c:v", str(video_codec), "-preset", str(preset)]
+        if crf is not None:
+            args += ["-crf", str(int(crf))]
+    else:
+        args += ["-vn"]
+    if info["has_audio"]:
+        args += ["-c:a", str(audio_codec)]
+    args.append(target)
+    run_ffmpeg(args, ffmpeg_location)
+    return target
+
+
 __all__ = [
     "require_ffmpeg",
     "run_ffmpeg",
+    "probe_duration",
+    "detect_silence",
+    "cut_segments",
+    "change_aspect_ratio",
+    "social_preset",
+    "fade",
+    "convert_codec",
     "make_gif",
     "change_speed",
     "crop_video",

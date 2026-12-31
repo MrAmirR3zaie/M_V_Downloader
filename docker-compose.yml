@@ -1,0 +1,13 @@
+services:
+  mediavault:
+    build: .
+    image: mediavault:latest
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      MVD_API_KEY: ${MVD_API_KEY:-}
+      MVD_API_RATE_LIMIT: ${MVD_API_RATE_LIMIT:-}
+    volumes:
+      - ./downloads:/data/downloads
+      - ./config:/data/config
+    restart: unless-stopped

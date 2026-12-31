@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "MediaVault"
-version = "2.3.0"
+version = "2.4.0"
 description = "Download music, video, audio, subtitles, clips and thumbnails from YouTube and other yt-dlp supported sites."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -32,6 +32,16 @@ keywords = [
     "lyrics",
     "tts",
     "api",
+    "rss",
+    "podcast",
+    "sync",
+    "async",
+    "encryption",
+    "webhook",
+    "backup",
+    "rest-api",
+    "media-converter",
+    "desktop",
 ]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -63,14 +73,26 @@ dev = [
     "ruff>=0.4",
 ]
 whisper = ["faster-whisper>=1.0"]
-docs = ["mkdocs>=1.5", "mkdocs-material>=9.0", "mkdocs-static-i18n>=1.0"]
+docs = ["mkdocs>=1.5", "mkdocs-material>=9.0", "mkdocstrings[python]>=0.24", "mkdocs-static-i18n>=1.0"]
 app = ["pyinstaller>=6.0"]
+crypto = ["cryptography>=42.0"]
+tray = ["pystray>=0.19", "Pillow>=10.0"]
+cloud = ["boto3>=1.34"]
+gui = ["tkinterdnd2>=0.4"]
+all = [
+    "cryptography>=42.0",
+    "pystray>=0.19",
+    "Pillow>=10.0",
+    "boto3>=1.34",
+    "tkinterdnd2>=0.4",
+]
 
 [project.urls]
-Homepage = "https://github.com/MrAmirR3zaie"
-Repository = "https://github.com/MrAmirR3zaie"
-Issues = "https://github.com/MrAmirR3zaie/issues"
-Changelog = "https://github.com/MrAmirR3zaie"
+Homepage = "https://github.com/MrAmirR3zaie/M_V_Downloader"
+Repository = "https://github.com/MrAmirR3zaie/M_V_Downloader"
+Issues = "https://github.com/MrAmirR3zaie/M_V_Downloader/issues"
+Changelog = "https://github.com/MrAmirR3zaie/M_V_Downloader/releases"
+Documentation = "https://github.com/MrAmirR3zaie/M_V_Downloader#readme"
 
 [project.scripts]
 mediavault = "mediavault.cli:main"

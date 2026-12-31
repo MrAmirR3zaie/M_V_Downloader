@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -70,6 +71,14 @@ def _add_common_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("-q", "--quiet", action="store_true", help="Show no progress output.")
     parser.add_argument("-v", "--verbose", action="store_true", help="Show debug messages.")
     parser.add_argument("--json", action="store_true", help="Print results as JSON.")
+    parser.add_argument("--webhook", help="Send download events to this webhook URL.")
+    parser.add_argument(
+        "--webhook-secret", help="Secret for the webhook signature (or set MVD_WEBHOOK_SECRET)."
+    )
+    parser.add_argument(
+        "--quality-profile",
+        help="Smart quality: best, compatible, smallest, iphone, android, tablet, desktop, audio_only or a saved preset.",
+    )
 
 
 def _add_playlist_filters(parser: argparse.ArgumentParser) -> None:
@@ -260,6 +269,7 @@ def build_parser() -> argparse.ArgumentParser:
             "speed", "crop", "watermark", "loudnorm", "remove-audio", "extract-audio",
             "merge-audio", "split-audio", "gif", "burn-subs", "remove-silence",
             "resize-image", "add-text", "resize-video", "rotate-video", "compress",
+            "cut", "aspect", "fade", "social", "convert-codec", "detect-silence",
         ],
     )
     edit.add_argument("src")
@@ -297,6 +307,16 @@ def build_parser() -> argparse.ArgumentParser:
     edit.add_argument("--crf", type=int, default=28, help="Compression quality 0-51 (lower is better).")
     edit.add_argument("--preset", default="medium", help="x264 preset (compress).")
     edit.add_argument("--gpu", nargs="?", const="auto", default=None, help="Use a hardware encoder.")
+    edit.add_argument("--segments", help="Time ranges for cut, e.g. 0-10,20-30.")
+    edit.add_argument("--remove", action="store_true", help="With cut: remove these ranges instead of keeping them.")
+    edit.add_argument("--ratio", default="16:9", help="Aspect ratio, e.g. 16:9 or 9:16.")
+    edit.add_argument("--mode", choices=["pad", "crop"], default="pad", help="Aspect ratio mode.")
+    edit.add_argument("--fade-in", type=float, default=1.0, help="Fade-in seconds.")
+    edit.add_argument("--fade-out", type=float, default=1.0, help="Fade-out seconds.")
+    edit.add_argument("--platform", default="tiktok", help="Social platform: tiktok, instagram, youtube, shorts.")
+    edit.add_argument("--video-codec", default="libx264", help="Video encoder for convert-codec.")
+    edit.add_argument("--audio-codec", default="aac", help="Audio encoder for convert-codec.")
+    edit.add_argument("--watermark-scale", type=float, default=None, help="Scale the watermark image.")
     _add_common_options(edit)
 
     summarize = sub.add_parser("summarize", help="Summarize a video from its subtitles.")
@@ -365,30 +385,148 @@ def build_parser() -> argparse.ArgumentParser:
     info.add_argument("url")
     _add_common_options(info)
 
-    config = sub.add_parser("config", help="Show or change saved settings.")
-    config.add_argument("action", choices=["show", "set", "get", "reset"], nargs="?", default="show")
+    config = sub.add_parser("config", help="Show, change, export or import saved settings.")
+    config.add_argument(
+        "action", choices=["show", "set", "get", "reset", "export", "import"], nargs="?", default="show"
+    )
     config.add_argument("key", nargs="?")
     config.add_argument("value", nargs="?")
     config.add_argument("--config-file", help="Use a custom config file.")
+    config.add_argument("--out", help="Destination for 'config export'.")
+    config.add_argument("--in", dest="infile", help="File for 'config import'.")
+    config.add_argument("--include-secrets", action="store_true", help="With export: include secrets.")
 
     plugins = sub.add_parser("plugins", help="List loaded plugins.")
     plugins.add_argument("--dir", help="Plugin folder (default: from config).")
 
-    update = sub.add_parser("update", help="Update yt-dlp or install ffmpeg.")
+    update = sub.add_parser("update", help="Update yt-dlp, MediaVault or install ffmpeg.")
     update.add_argument("--check", action="store_true", help="Only compare versions with PyPI.")
     update.add_argument("--ffmpeg", action="store_true", help="Install a local ffmpeg build.")
+    update.add_argument("--app", action="store_true", help="Update MediaVault itself (keeps your settings).")
+    update.add_argument("--app-version", help="Install this MediaVault version.")
 
-    gui = sub.add_parser("gui", help="Open a simple desktop window.")
+    gui = sub.add_parser("gui", help="Open the desktop window.")
 
     server = sub.add_parser("serve", help="Start the local web page and REST API.")
     server.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1).")
     server.add_argument("--port", type=int, default=8765, help="Port (default: 8765).")
+    server.add_argument("--api-key", help="Require this API key (or set MVD_API_KEY).")
+    server.add_argument("--api-rate-limit", type=int, default=0, help="Requests per minute per address (0 = off).")
     _add_common_options(server)
 
     doctor = sub.add_parser("doctor", help="Show environment and dependency status.")
 
     sub.add_parser("menu", help="Start the interactive menu.")
+
+    _add_extended_parsers(sub)
     return parser
+
+
+def _add_extended_parsers(sub: Any) -> None:
+    sync = sub.add_parser("sync", help="Sync playlists and channels: download only new items.")
+    sync.add_argument(
+        "action", choices=["add", "list", "remove", "run", "due", "history", "start"], nargs="?", default="list"
+    )
+    sync.add_argument("urls", nargs="*")
+    sync.add_argument("--id", help="Sync job id.")
+    sync.add_argument("--kind", choices=["playlist", "channel"], default="playlist")
+    sync.add_argument("--name", help="A name for this job.")
+    sync.add_argument("-t", "--type", choices=["music", "video", "audio"], default="music")
+    sync.add_argument("-f", "--format")
+    sync.add_argument("-r", "--quality")
+    sync.add_argument("--interval", type=int, default=None, help="Minutes between syncs.")
+    sync.add_argument("--file", help="Sync jobs file.")
+    sync.add_argument("-n", "--limit", type=int, help="Check only the newest N entries.")
+    sync.add_argument("--no-download", action="store_true", help="List new items without downloading.")
+    sync.add_argument("--poll", type=float, default=30.0, help="Seconds between scheduler checks.")
+    sync.add_argument("--once", action="store_true", help="With start: run one scheduler round and exit.")
+    _add_common_options(sync)
+
+    rss = sub.add_parser("rss", help="Subscribe to RSS/podcast feeds and download new episodes.")
+    rss.add_argument(
+        "action", choices=["add", "list", "remove", "check", "due", "history", "start"], nargs="?", default="list"
+    )
+    rss.add_argument("urls", nargs="*")
+    rss.add_argument("--id", help="Feed id.")
+    rss.add_argument("--dir", help="Output folder for this feed.")
+    rss.add_argument("--interval", type=int, default=60, help="Minutes between feed checks.")
+    rss.add_argument("-t", "--type", choices=["audio", "video"], default="audio")
+    rss.add_argument("--file", help="Feeds file.")
+    rss.add_argument("-n", "--limit", type=int, help="Download at most N new items per feed.")
+    rss.add_argument("--no-download", action="store_true", help="Only list new episodes.")
+    rss.add_argument("--poll", type=float, default=60.0, help="Seconds between scheduler checks.")
+    rss.add_argument("--once", action="store_true", help="With start: run one scheduler round and exit.")
+    _add_common_options(rss)
+
+    storage = sub.add_parser("storage", help="Inspect disk usage, duplicates and temporary files.")
+    storage.add_argument(
+        "action", choices=["report", "duplicates", "large", "temp", "cleanup"], nargs="?", default="report"
+    )
+    storage.add_argument("path", nargs="?", default=".", help="Folder to inspect (default: .).")
+    storage.add_argument("--min-size", type=float, default=None, help="Minimum size in MB.")
+    storage.add_argument("--older-than", type=float, default=None, help="Only files older than this many hours.")
+    storage.add_argument("--partial", action="store_true", help="With cleanup: also remove .part files.")
+    storage.add_argument("--yes", action="store_true", help="Really delete files (without it cleanup is a preview).")
+    storage.add_argument("--json", action="store_true")
+    storage.add_argument("--config-file", help="Use a custom config file.")
+
+    backup = sub.add_parser("backup", help="Back up downloaded files to cloud storage.")
+    backup.add_argument("action", choices=["run", "list", "history", "providers"], nargs="?", default="run")
+    backup.add_argument("paths", nargs="*", help="Files or folders to back up (default: output folder).")
+    backup.add_argument("--provider", choices=["webdav", "dropbox", "gdrive", "s3"], help="Backup provider.")
+    backup.add_argument("--url", help="WebDAV base URL.")
+    backup.add_argument("--user", help="WebDAV user name.")
+    backup.add_argument("--password-env", default="MVD_BACKUP_PASSWORD", help="Env var that holds the WebDAV password.")
+    backup.add_argument("--token-env", default="MVD_CLOUD_TOKEN", help="Env var that holds the Dropbox/Google Drive token.")
+    backup.add_argument("--bucket", help="S3 bucket.")
+    backup.add_argument("--prefix", default="", help="S3 key prefix.")
+    backup.add_argument("--remote-dir", default=None, help="Remote folder.")
+    backup.add_argument("--folder-id", help="Google Drive folder id.")
+    backup.add_argument("--index", help="Backup index file.")
+    backup.add_argument("--extensions", help="Only these extensions, e.g. mp3,mp4.")
+    backup.add_argument("--force", action="store_true", help="Upload again even when already backed up.")
+    backup.add_argument("--no-verify", action="store_true")
+    backup.add_argument("--max-files", type=int)
+    backup.add_argument("--json", action="store_true")
+    backup.add_argument("--config-file", help="Use a custom config file.")
+
+    for name, text in (("encrypt", "Encrypt a file or folder with AES-GCM."), ("decrypt", "Decrypt a MediaVault encrypted file or folder.")):
+        crypt = sub.add_parser(name, help=text)
+        crypt.add_argument("path", help="File or folder.")
+        crypt.add_argument("-o", "--output", help="Output file or folder.")
+        crypt.add_argument("--password-env", default="MVD_ENCRYPTION_PASSWORD", help="Env var that holds the password.")
+        crypt.add_argument("--json", action="store_true")
+
+    presets = sub.add_parser("presets", help="List, save or delete conversion presets.")
+    presets.add_argument("action", choices=["list", "save", "delete"], nargs="?", default="list")
+    presets.add_argument("name", nargs="?")
+    presets.add_argument("--ext", help="Output extension, e.g. mp4.")
+    presets.add_argument("--args", dest="ffmpeg_args", help="ffmpeg output options, comma separated.")
+    presets.add_argument("--description", default="")
+    presets.add_argument("--audio-only", action="store_true")
+    presets.add_argument("--file", help="Custom presets file.")
+    presets.add_argument("--json", action="store_true")
+
+    convert = sub.add_parser("convert", help="Convert files in batch with a saved preset.")
+    convert.add_argument("files", nargs="+")
+    convert.add_argument("--preset", default="mp3_320")
+    convert.add_argument("-o", "--output-dir")
+    convert.add_argument("-j", "--jobs", type=int, default=1)
+    convert.add_argument("--presets-file")
+    convert.add_argument("--ffmpeg-location")
+    convert.add_argument("--json", action="store_true")
+
+    subs = sub.add_parser("subs", help="Convert, shift or batch-fix subtitle files.")
+    subs.add_argument("action", choices=["convert", "resync", "batch"], nargs="?", default="convert")
+    subs.add_argument("files", nargs="+")
+    subs.add_argument("--to", default="srt", choices=["srt", "vtt", "ass"])
+    subs.add_argument("--offset", type=float, default=0.0, help="Shift time in seconds (negative = earlier).")
+    subs.add_argument("-o", "--output-dir")
+    subs.add_argument("--json", action="store_true")
+
+    auto = sub.add_parser("autostart", help="Start the desktop app when you sign in.")
+    auto.add_argument("action", choices=["enable", "disable", "status"], nargs="?", default="status")
+    auto.add_argument("--json", action="store_true")
 
 
 def _cfg(config: Optional[Config], key: str, default: Any = None) -> Any:
@@ -454,6 +592,16 @@ def _make_downloader(args: argparse.Namespace, config: Optional[Config]) -> MVDo
     )
     plugins_dir = _cfg(config, "plugins_dir")
     plugins = PluginManager(dirs=[plugins_dir]) if plugins_dir else PluginManager()
+    webhook_url = getattr(args, "webhook", None) or _cfg(config, "webhook_url")
+    webhook: Optional[Dict[str, str]] = None
+    if webhook_url:
+        webhook = {
+            "url": webhook_url,
+            "secret": getattr(args, "webhook_secret", None)
+            or _cfg(config, "webhook_secret")
+            or os.environ.get("MVD_WEBHOOK_SECRET"),
+        }
+    quality_profile = getattr(args, "quality_profile", None) or _cfg(config, "quality_profile")
 
     return MVDownloader(
         output_dir=args.output_dir or _cfg(config, "output_dir", "."),
@@ -484,6 +632,10 @@ def _make_downloader(args: argparse.Namespace, config: Optional[Config]) -> MVDo
         plugins=plugins,
         progress_hook=progress_hook,
         convert_to=getattr(args, "convert_to", None),
+        webhook=webhook,
+        quality_profile=quality_profile,
+        retry_base_delay=float(_cfg(config, "retry_base_delay", 0.5) or 0.5),
+        retry_max_delay=float(_cfg(config, "retry_max_delay", 8.0) or 8.0),
     )
 
 
@@ -526,7 +678,7 @@ def _run_edit(args: argparse.Namespace) -> int:
             raise MVDError("watermark needs --image")
         out = ffmpeg_tools.add_watermark(
             src, args.image, dst or _derived(src, "_wm"), args.position, args.margin,
-            args.opacity, ffmpeg_location=location,
+            args.opacity, ffmpeg_location=location, scale=args.watermark_scale,
         )
     elif action == "loudnorm":
         out = ffmpeg_tools.loudnorm_audio(src, dst, args.target_lufs, ffmpeg_location=location)
@@ -584,6 +736,57 @@ def _run_edit(args: argparse.Namespace) -> int:
             src, dst or _derived(src, "_compressed"), args.crf, args.preset,
             gpu=args.gpu, ffmpeg_location=location,
         )
+    elif action == "cut":
+        if not args.segments:
+            raise MVDError("cut needs --segments, e.g. 0-10,20-30")
+        segments = []
+        for part in str(args.segments).split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if "-" not in part:
+                raise MVDError("Each segment must look like START-END, e.g. 0-10")
+            start_text, end_text = part.rsplit("-", 1) if part.count("-") == 1 else (part.split("-", 1)[0], part.split("-", 1)[1])
+            segments.append((start_text, end_text))
+        if not segments:
+            raise MVDError("cut needs at least one segment")
+        out = ffmpeg_tools.cut_segments(
+            src, dst or _derived(src, "_cut"), segments,
+            mode="remove" if args.remove else "keep", ffmpeg_location=location,
+        )
+    elif action == "aspect":
+        out = ffmpeg_tools.change_aspect_ratio(
+            src, dst or _derived(src, "_aspect"), ratio=args.ratio, height=args.height or 1080,
+            mode=args.mode, ffmpeg_location=location,
+        )
+    elif action == "fade":
+        out = ffmpeg_tools.fade(
+            src, dst or _derived(src, "_fade"), fade_in=args.fade_in, fade_out=args.fade_out,
+            ffmpeg_location=location,
+        )
+    elif action == "social":
+        out = ffmpeg_tools.social_preset(
+            src, dst or _derived(src, f"_{args.platform}", ".mp4"), args.platform, ffmpeg_location=location
+        )
+    elif action == "convert-codec":
+        out = ffmpeg_tools.convert_codec(
+            src, dst or _derived(src, "_codec"), video_codec=args.video_codec,
+            audio_codec=args.audio_codec, crf=args.crf, preset=args.preset, ffmpeg_location=location,
+        )
+    elif action == "detect-silence":
+        import json as _json
+
+        ranges = ffmpeg_tools.detect_silence(
+            src, threshold_db=args.threshold, min_duration=args.min_silence, ffmpeg_location=location
+        )
+        if getattr(args, "json", False):
+            print(_json.dumps(ranges, indent=2))
+        else:
+            for item in ranges:
+                print(f"{item['start']:8.3f} -> {item['end']:8.3f}  ({item['duration']:.3f}s)")
+            if not ranges:
+                print("No silence found.")
+        return 0
     else:  # gif
         start_s = parse_time(args.start)
         out = ffmpeg_tools.make_gif(
@@ -878,8 +1081,20 @@ def _run_command(args: argparse.Namespace) -> int:
         return _run_queue(args, config, lang)
     if args.command == "serve":
         dl = _make_downloader(args, config)
-        serve(args.host, args.port, downloader=dl)
+        serve(
+            args.host,
+            args.port,
+            downloader=dl,
+            api_key=getattr(args, "api_key", None),
+            rate_limit=int(getattr(args, "api_rate_limit", 0) or 0),
+        )
         return 0
+
+    if args.command in (
+        "sync", "rss", "storage", "backup", "encrypt", "decrypt",
+        "presets", "convert", "subs", "autostart",
+    ):
+        return _run_extended(args, config, lang)
 
     if args.command == "history":
         history_file = getattr(args, "file", None) or _cfg(config, "history_file")
@@ -1207,6 +1422,25 @@ def _run_command(args: argparse.Namespace) -> int:
 
 def _run_config(args: argparse.Namespace) -> int:
     config = Config(getattr(args, "config_file", None))
+    if args.action == "export":
+        from .config import export_config
+
+        payload = export_config(
+            getattr(args, "out", None),
+            include_secrets=bool(getattr(args, "include_secrets", False)),
+            config_path=getattr(args, "config_file", None),
+        )
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+    if args.action == "import":
+        from .config import import_config
+
+        source = getattr(args, "infile", None)
+        if not source:
+            raise MVDError("config import needs --in FILE")
+        result = import_config(source, config_path=getattr(args, "config_file", None))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
     if args.action == "show":
         print(json.dumps(config.as_dict(), ensure_ascii=False, indent=2))
     elif args.action == "get":
@@ -1230,6 +1464,15 @@ def _run_config(args: argparse.Namespace) -> int:
 
 
 def _run_update(args: argparse.Namespace) -> int:
+    if getattr(args, "app", False):
+        from .updater import check_mediavault_update, update_mediavault
+
+        if args.check:
+            print(json.dumps(check_mediavault_update(), ensure_ascii=False, indent=2))
+            return 0
+        result = update_mediavault(version=getattr(args, "app_version", None))
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+        return 0 if result.get("ok") else 1
     if args.ffmpeg:
         result = ensure_ffmpeg()
         if result.get("ok"):
@@ -1276,8 +1519,614 @@ def _run_doctor() -> int:
     print(f"ffmpeg works  : {'yes' if check_ffmpeg() else 'no'}")
     print(f"whisper       : {whisper_status}")
     print(f"tkinter (gui) : {gui_status}")
+    optional = {}
+    for module_name, label in (
+        ("cryptography", "encryption"),
+        ("pystray", "system tray"),
+        ("boto3", "S3 backup"),
+        ("tkinterdnd2", "drag and drop"),
+    ):
+        try:
+            __import__(module_name)
+            optional[label] = "yes"
+        except Exception:
+            optional[label] = "no"
+    print("optional      : " + ", ".join(f"{key}={value}" for key, value in optional.items()))
     print(f"config file   : {default_config_path()}")
     print(f"queue file    : {default_queue_path()}")
+    return 0
+
+
+def _run_extended(args: argparse.Namespace, config: Optional[Config], lang: str) -> int:
+    if args.command == "sync":
+        return _run_sync(args, config, lang)
+    if args.command == "rss":
+        return _run_rss(args, config, lang)
+    if args.command == "storage":
+        return _run_storage(args, config, lang)
+    if args.command == "backup":
+        return _run_backup(args, config, lang)
+    if args.command in ("encrypt", "decrypt"):
+        return _run_crypto(args, args.command)
+    if args.command == "presets":
+        return _run_presets(args)
+    if args.command == "convert":
+        return _run_convert(args)
+    if args.command == "subs":
+        return _run_subs(args)
+    if args.command == "autostart":
+        return _run_autostart(args)
+    raise MVDError(f"Unknown command: {args.command}")
+
+
+def _run_sync(args: argparse.Namespace, config: Optional[Config], lang: str) -> int:
+    from .sync import Scheduler, SyncManager
+
+    manager = SyncManager(getattr(args, "file", None))
+    action = args.action or "list"
+    as_json = bool(getattr(args, "json", False))
+    if action == "add":
+        if not args.urls:
+            raise MVDError("sync add needs at least one URL")
+        jobs = [
+            manager.add(
+                url,
+                kind=args.kind,
+                output_dir=getattr(args, "output_dir", None) or _cfg(config, "output_dir", "."),
+                media_type=args.type,
+                fmt=args.format,
+                quality=args.quality,
+                interval_minutes=int(args.interval or _cfg(config, "sync_interval", 60) or 60),
+                name=args.name,
+            )
+            for url in args.urls
+        ]
+        if as_json:
+            print(json.dumps(jobs, ensure_ascii=False, indent=2, default=str))
+        else:
+            for job in jobs:
+                print(f"Added sync {job['id']}: {job['kind']}, every {job['interval_minutes']} min, {job['url']}")
+        return 0
+    if action == "list":
+        jobs = manager.list()
+        if as_json:
+            print(json.dumps(jobs, ensure_ascii=False, indent=2, default=str))
+        elif not jobs:
+            print("No sync jobs.")
+        else:
+            for job in jobs:
+                print(
+                    f"{job['id']}  {job['kind']:<8} {job['media_type']:<5} every {job['interval_minutes']}m "
+                    f"seen={len(job.get('seen') or [])} last={job.get('last_sync') or '-'}  {job['url']}"
+                )
+        return 0
+    if action == "remove":
+        if not args.id:
+            raise MVDError("sync remove needs --id")
+        removed = manager.remove(args.id)
+        print("Removed." if removed else "Not found.")
+        return 0 if removed else 1
+    if action == "history":
+        rows = manager.history(limit=args.limit)
+        if as_json:
+            print(json.dumps(rows, ensure_ascii=False, indent=2, default=str))
+        else:
+            for row in rows:
+                print(f"{row.get('time')}  job={row.get('job_id')}  found={row.get('found')} new={row.get('new')} done={row.get('downloaded')} errors={row.get('errors')}")
+            if not rows:
+                print("No sync history.")
+        return 0
+
+    dl = _make_downloader(args, config)
+    if action == "due":
+        reports = manager.sync_due(dl, download=not args.no_download, limit=args.limit)
+    elif action == "run":
+        if args.id:
+            reports = [manager.sync(args.id, dl, download=not args.no_download, limit=args.limit)]
+        else:
+            reports = [
+                manager.sync(job["id"], dl, download=not args.no_download, limit=args.limit)
+                for job in manager.list()
+            ]
+    else:  # start
+        def tick() -> List[Dict[str, Any]]:
+            fresh = SyncManager(getattr(args, "file", None))
+            return fresh.sync_due(dl, download=not args.no_download, limit=args.limit)
+
+        if args.once:
+            reports = tick()
+        else:
+            scheduler = Scheduler(tick, poll_seconds=args.poll)
+            scheduler.start()
+            print(f"Sync scheduler running every {args.poll:g}s. Press Ctrl+C to stop.")
+            try:
+                while scheduler.is_running():
+                    time.sleep(0.5)
+            except KeyboardInterrupt:
+                scheduler.stop()
+            reports = []
+    if as_json:
+        print(json.dumps(reports, ensure_ascii=False, indent=2, default=str))
+    else:
+        for report in reports:
+            print(
+                f"[{report['job_id']}] found {report['found']}, new {len(report['new'])}, "
+                f"downloaded {len(report['downloaded'])}, errors {len(report['errors'])}"
+            )
+            for row in report["downloaded"]:
+                print(f"  {tr(lang, 'ok')}: {row.get('path') or row.get('url')}")
+            for err in report["errors"]:
+                print(f"  {tr(lang, 'failed')}: {err.get('error')}", file=sys.stderr)
+        if not reports:
+            print("No sync jobs are due.")
+    return 0 if all(not report["errors"] for report in reports) else 1
+
+
+def _run_rss(args: argparse.Namespace, config: Optional[Config], lang: str) -> int:
+    from .rss import FeedManager, FeedStore
+
+    store = FeedStore(getattr(args, "file", None))
+    manager = FeedManager(store)
+    action = args.action or "list"
+    as_json = bool(getattr(args, "json", False))
+    if action == "add":
+        if not args.urls:
+            raise MVDError("rss add needs at least one feed URL")
+        items = [
+            store.add(
+                url,
+                output_dir=args.dir or getattr(args, "output_dir", None) or _cfg(config, "output_dir", "."),
+                media_type=args.type,
+                interval_minutes=int(args.interval or _cfg(config, "rss_interval", 60) or 60),
+            )
+            for url in args.urls
+        ]
+        if as_json:
+            print(json.dumps(items, ensure_ascii=False, indent=2, default=str))
+        else:
+            for item in items:
+                print(f"Added feed {item['id']}: {item['url']} -> {item['output_dir']}")
+        return 0
+    if action == "list":
+        items = store.list()
+        if as_json:
+            print(json.dumps(items, ensure_ascii=False, indent=2, default=str))
+        elif not items:
+            print("No RSS feeds.")
+        else:
+            for item in items:
+                print(
+                    f"{item['id']}  every {item['interval_minutes']}m  last={item.get('last_checked') or '-'}  "
+                    f"{item['title']}  {item['url']}"
+                )
+        return 0
+    if action == "remove":
+        if not args.id:
+            raise MVDError("rss remove needs --id")
+        removed = store.remove(args.id)
+        print("Removed." if removed else "Not found.")
+        return 0 if removed else 1
+    if action == "history":
+        rows = manager.history(limit=args.limit)
+        if as_json:
+            print(json.dumps(rows, ensure_ascii=False, indent=2, default=str))
+        else:
+            for row in rows:
+                print(f"{row.get('time')}  feed={row.get('feed_id')}  new={row.get('new')} done={row.get('downloaded')} errors={row.get('errors')}")
+            if not rows:
+                print("No RSS history.")
+        return 0
+    if action == "start" and not args.once:
+        from .sync import Scheduler
+
+        def tick() -> List[Dict[str, Any]]:
+            fresh = FeedManager(FeedStore(getattr(args, "file", None)))
+            return fresh.check_due(download=not args.no_download, limit=args.limit)
+
+        scheduler = Scheduler(tick, poll_seconds=args.poll)
+        scheduler.start()
+        print(f"RSS scheduler running every {args.poll:g}s. Press Ctrl+C to stop.")
+        try:
+            while scheduler.is_running():
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            scheduler.stop()
+        return 0
+    if action in ("due", "start"):
+        reports = manager.check_due(download=not args.no_download, limit=args.limit)
+    else:
+        reports = manager.check(args.id, download=not args.no_download, limit=args.limit)
+    if as_json:
+        print(json.dumps(reports, ensure_ascii=False, indent=2, default=str))
+    else:
+        for report in reports:
+            print(
+                f"[{report['feed_id']}] {report.get('title') or report['url']}: "
+                f"new {len(report['new'])}, downloaded {len(report['downloaded'])}, errors {len(report['errors'])}"
+            )
+            for row in report["downloaded"]:
+                print(f"  {tr(lang, 'ok')}: {row.get('path')}")
+            for err in report["errors"]:
+                print(f"  {tr(lang, 'failed')}: {err.get('error')}", file=sys.stderr)
+        if not reports:
+            print("No feeds are due.")
+    return 0 if all(not report["errors"] for report in reports) else 1
+
+
+def _run_storage(args: argparse.Namespace, config: Optional[Config], lang: str) -> int:
+    from . import storage as st
+
+    path = args.path or "."
+    action = args.action or "report"
+    as_json = bool(getattr(args, "json", False))
+    min_mb = args.min_size
+    if action == "report":
+        min_large = int((min_mb if min_mb is not None else 100) * 1024 * 1024)
+        data = st.report(path, large_size_bytes=min_large)
+        if as_json:
+            print(json.dumps(data, ensure_ascii=False, indent=2, default=str))
+        else:
+            disk = data["disk"]
+            print(f"Path       : {data['path']}")
+            print(
+                f"Disk       : {format_bytes(disk['used'])} used of {format_bytes(disk['total'])} "
+                f"({disk['percent_used']}%), {format_bytes(disk['free'])} free"
+            )
+            print(
+                f"Duplicates : {data['duplicate_groups']} group(s), "
+                f"about {format_bytes(data['duplicate_wasted_bytes'])} wasted"
+            )
+            print(
+                f"Large files: {len(data['large_files'])}, temp files: {len(data['temp_files'])}, "
+                f"partial files: {len(data['partial_files'])}"
+            )
+        min_free_mb = float(_cfg(config, "min_free_space_mb", 0) or 0)
+        if min_free_mb > 0:
+            check = st.check_free_space(path, int(min_free_mb * 1024 * 1024))
+            if not check["ok"]:
+                print(
+                    f"Warning: free space is below {min_free_mb:g} MB (short by {format_bytes(check['short_by'])}).",
+                    file=sys.stderr,
+                )
+                return 1
+        return 0
+    if action == "duplicates":
+        min_bytes = int(min_mb * 1024 * 1024) if min_mb is not None else 1
+        groups = st.find_duplicates(path, min_size=min_bytes)
+        if as_json:
+            print(json.dumps(groups, ensure_ascii=False, indent=2))
+        else:
+            for group in groups:
+                print("---")
+                for item in group:
+                    print(f"  {format_bytes(Path(item).stat().st_size):>10}  {item}")
+            if not groups:
+                print("No duplicate files.")
+        return 0
+    if action == "large":
+        min_large = int((min_mb if min_mb is not None else 100) * 1024 * 1024)
+        rows = st.find_large_files(path, min_size_bytes=min_large)
+        if as_json:
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
+        else:
+            for row in rows:
+                print(f"{format_bytes(row['size']):>10}  {row['path']}")
+            if not rows:
+                print("No large files.")
+        return 0
+    if action == "temp":
+        files = [*st.find_temp_files(path), *st.find_partial_files(path)]
+        if as_json:
+            print(json.dumps([str(item) for item in files], indent=2))
+        else:
+            for item in files:
+                print(f"{format_bytes(item.stat().st_size):>10}  {item}")
+            if not files:
+                print("No temporary files.")
+        return 0
+    # cleanup: preview unless --yes
+    older = args.older_than * 3600 if args.older_than is not None else None
+    result = st.cleanup(
+        path,
+        remove_temp=True,
+        remove_partial=bool(args.partial),
+        dry_run=not bool(args.yes),
+        older_than_seconds=older,
+    )
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        prefix = "Would remove" if result["dry_run"] else "Removed"
+        for item in result["removed"]:
+            print(f"{prefix}: {item}")
+        if result["dry_run"]:
+            print("Preview only. Add --yes to delete these files.")
+        else:
+            print(f"Freed {format_bytes(result['freed_bytes'])}.")
+    return 0
+
+
+def _run_backup(args: argparse.Namespace, config: Optional[Config], lang: str) -> int:
+    from .cloud import (
+        CloudBackup,
+        DropboxProvider,
+        GoogleDriveProvider,
+        S3Provider,
+        WebDAVProvider,
+        default_backup_index_path,
+    )
+
+    action = args.action or "run"
+    as_json = bool(getattr(args, "json", False))
+    if action == "providers":
+        print(
+            "webdav  : any WebDAV share (URL, user and password from an env var)\n"
+            "dropbox : Dropbox access token from an env var\n"
+            "gdrive  : Google Drive access token from an env var\n"
+            "s3      : Amazon S3 or S3-compatible bucket (optional boto3)"
+        )
+        return 0
+    index = Path(args.index).expanduser() if args.index else default_backup_index_path()
+    history_path = index.with_name("backup_history.jsonl")
+    if action in ("list", "history"):
+        rows: List[Dict[str, Any]] = []
+        if action == "list":
+            if index.is_file():
+                try:
+                    data = json.loads(index.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    data = {}
+                for local, meta in data.items():
+                    rows.append({"local": local, **meta})
+            if as_json:
+                print(json.dumps(rows, ensure_ascii=False, indent=2, default=str))
+            else:
+                for row in rows:
+                    print(f"{row.get('uploaded_at')}  {format_bytes(row.get('size')):>10}  {row.get('remote_path')}  <- {row.get('local')}")
+                if not rows:
+                    print("No backups yet.")
+            return 0
+        if history_path.is_file():
+            for line in history_path.read_text(encoding="utf-8").splitlines():
+                try:
+                    item = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(item, dict):
+                    rows.append(item)
+            rows.reverse()
+        rows = rows[:50]
+        if as_json:
+            print(json.dumps(rows, ensure_ascii=False, indent=2, default=str))
+        else:
+            for row in rows:
+                state = "ok" if row.get("ok") else "failed"
+                target = row.get("remote_path") or row.get("path")
+                print(f"{row.get('time')}  {state:<6}  {target}  {row.get('error') or ''}")
+            if not rows:
+                print("No backup history.")
+        return 0
+
+    provider_name = args.provider or _cfg(config, "backup_provider")
+    if not provider_name:
+        raise MVDError("backup needs --provider webdav|dropbox|gdrive|s3 (or set backup_provider in config)")
+    remote_prefix = (
+        args.remote_dir if args.remote_dir is not None else (_cfg(config, "backup_remote_dir") or "")
+    )
+    provider: Any
+    if provider_name == "webdav":
+        url = args.url or _cfg(config, "backup_url")
+        user = args.user or _cfg(config, "backup_user")
+        if not url or not user:
+            raise MVDError("WebDAV backup needs --url and --user (or backup_url/backup_user in config)")
+        password = os.environ.get(args.password_env)
+        if not password:
+            raise MVDError(f"Set the {args.password_env} environment variable to the WebDAV password.")
+        provider = WebDAVProvider(url, user, password, timeout=120.0)
+    elif provider_name in ("dropbox", "gdrive"):
+        token = os.environ.get(args.token_env)
+        if not token:
+            raise MVDError(f"Set the {args.token_env} environment variable to a {provider_name} access token.")
+        if provider_name == "dropbox":
+            provider = DropboxProvider(token, remote_dir=remote_prefix or "/mediavault")
+            remote_prefix = ""
+        else:
+            provider = GoogleDriveProvider(token, folder_id=args.folder_id)
+    else:
+        bucket = args.bucket or os.environ.get("MVD_S3_BUCKET")
+        if not bucket:
+            raise MVDError("S3 backup needs --bucket (or MVD_S3_BUCKET).")
+        provider = S3Provider(bucket, prefix=args.prefix or remote_prefix)
+        remote_prefix = ""
+
+    backup = CloudBackup(provider, index_path=index, remote_prefix=remote_prefix)
+    targets = args.paths or [_cfg(config, "output_dir", ".")]
+    extensions = [part.strip() for part in (args.extensions or "").split(",") if part.strip()] or None
+    results: List[Dict[str, Any]] = []
+    for target in targets:
+        item = Path(target).expanduser()
+        if item.is_file():
+            results.append(
+                backup.upload_file(item, verify=not args.no_verify, force=bool(args.force))
+            )
+        elif item.is_dir():
+            summary = backup.backup_dir(
+                item,
+                extensions=extensions,
+                verify=not args.no_verify,
+                force=bool(args.force),
+                limit=args.max_files,
+            )
+            if summary.get("results"):
+                results.extend(summary["results"])
+            elif not summary.get("ok"):
+                results.append({"ok": False, "path": str(item), "error": summary.get("error")})
+        else:
+            results.append({"ok": False, "path": str(item), "error": "not found"})
+    ok = all(row.get("ok") for row in results)
+    if as_json:
+        print(json.dumps({"ok": ok, "results": results}, ensure_ascii=False, indent=2, default=str))
+    else:
+        for row in results:
+            if row.get("ok"):
+                suffix = " [skipped]" if row.get("skipped") else ""
+                print(f"{tr(lang, 'ok')}: {row.get('remote_path')} ({format_bytes(row.get('size'))}){suffix}")
+            else:
+                print(f"{tr(lang, 'failed')}: {row.get('path')} - {row.get('error')}", file=sys.stderr)
+        if not results:
+            print("Nothing to back up.")
+    return 0 if ok else 1
+
+
+def _run_crypto(args: argparse.Namespace, command: str) -> int:
+    from . import crypto
+
+    password = crypto.get_password(None, args.password_env)
+    path = Path(args.path).expanduser()
+    if command == "encrypt":
+        if path.is_dir():
+            output = crypto.encrypt_archive(path, password, args.output)
+        else:
+            output = crypto.encrypt_file(path, password, args.output)
+    else:
+        if path.is_dir() or path.name.endswith(".zip.mvd"):
+            output = crypto.decrypt_archive(path, password, args.output)
+        else:
+            output = crypto.decrypt_file(path, password, args.output)
+    if args.json:
+        print(json.dumps({"ok": True, "path": str(output)}, ensure_ascii=False, indent=2))
+    else:
+        print(output)
+    return 0
+
+
+def _run_presets(args: argparse.Namespace) -> int:
+    from . import presets as pr
+
+    action = args.action or "list"
+    if action == "list":
+        merged = pr.list_presets(args.file)
+        if args.json:
+            print(json.dumps(merged, ensure_ascii=False, indent=2))
+        else:
+            for name, item in merged.items():
+                print(f"{name:<14} .{item.get('ext'):<5} {item.get('description')}")
+        return 0
+    if action == "save":
+        if not args.name:
+            raise MVDError("presets save needs NAME")
+        if not args.ext:
+            raise MVDError("presets save needs --ext")
+        if not args.ffmpeg_args:
+            raise MVDError("presets save needs --args")
+        items = [part.strip() for part in args.ffmpeg_args.split(",") if part.strip()]
+        saved = pr.save_preset(
+            args.name,
+            args.ext,
+            items,
+            description=args.description,
+            audio_only=bool(args.audio_only),
+            path=args.file,
+        )
+        print(json.dumps(saved, ensure_ascii=False, indent=2))
+        return 0
+    if not args.name:
+        raise MVDError("presets delete needs NAME")
+    removed = pr.delete_preset(args.name, args.file)
+    print("Removed." if removed else "Not found.")
+    return 0 if removed else 1
+
+
+def _run_convert(args: argparse.Namespace) -> int:
+    from . import presets as pr
+
+    files: List[Path] = []
+    for pattern in args.files:
+        path = Path(pattern).expanduser()
+        if path.is_dir():
+            files.extend(sorted(item for item in path.iterdir() if item.is_file()))
+        else:
+            files.append(path)
+
+    def progress(done: int, total: int, row: Dict[str, Any]) -> None:
+        if args.json:
+            return
+        if row.get("ok"):
+            print(f"[{done}/{total}] ok: {row.get('src')} -> {row.get('dst')}")
+        else:
+            print(f"[{done}/{total}] failed: {row.get('src')} - {row.get('error')}", file=sys.stderr)
+
+    results = pr.batch_convert(
+        files,
+        args.preset,
+        output_dir=args.output_dir,
+        max_workers=int(args.jobs or 1),
+        ffmpeg_location=args.ffmpeg_location,
+        progress=progress,
+        path=args.presets_file,
+    )
+    if args.json:
+        print(json.dumps(results, ensure_ascii=False, indent=2))
+    return 0 if all(row.get("ok") for row in results) else 1
+
+
+def _run_subs(args: argparse.Namespace) -> int:
+    from . import subtitles as sub
+
+    action = args.action or "convert"
+    out_dir = Path(args.output_dir).expanduser() if args.output_dir else None
+    if action == "batch":
+        results = sub.batch_convert_subtitles(
+            args.files, args.to, out_dir, offset_seconds=args.offset
+        )
+    else:
+        results = []
+        for item in args.files:
+            source = Path(item).expanduser()
+            try:
+                if action == "resync":
+                    target = (out_dir / source.name) if out_dir else None
+                    output = sub.resync_subtitle_file(source, args.offset, target)
+                else:
+                    target = (out_dir / f"{source.stem}.{args.to}") if out_dir else None
+                    output = sub.convert_subtitle_file(
+                        source, args.to, target, offset_seconds=args.offset
+                    )
+                results.append({"src": str(source), "dst": str(output), "ok": True, "error": None})
+            except Exception as exc:
+                results.append({"src": str(source), "dst": None, "ok": False, "error": str(exc)})
+    if args.json:
+        print(json.dumps(results, ensure_ascii=False, indent=2))
+    else:
+        for row in results:
+            if row["ok"]:
+                print(f"OK: {row['dst']}")
+            else:
+                print(f"FAILED: {row['src']} - {row['error']}", file=sys.stderr)
+    return 0 if all(row["ok"] for row in results) else 1
+
+
+def _run_autostart(args: argparse.Namespace) -> int:
+    from . import autostart as auto
+
+    action = args.action or "status"
+    if action == "enable":
+        result = auto.enable_autostart()
+    elif action == "disable":
+        result = auto.disable_autostart()
+    else:
+        result = auto.autostart_status()
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        status = auto.autostart_status()
+        print(f"Platform : {status['platform']}")
+        print(f"Location : {status['location']}")
+        print(f"Enabled  : {status['enabled']}")
+        if action == "enable":
+            print("Autostart enabled.")
+        elif action == "disable":
+            print("Autostart disabled.")
     return 0
 
 

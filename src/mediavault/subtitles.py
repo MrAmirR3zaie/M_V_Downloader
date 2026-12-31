@@ -381,6 +381,246 @@ def search_subtitles(
     return matches
 
 
+# ---------------------------------------------------- format conversion
+_VTT_TIME_RE = re.compile(
+    r"(?:(\d{1,2}):)?(\d{2}):(\d{2})\.(\d{3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})\.(\d{3})"
+)
+_SUPPORTED_SUBTITLE_FORMATS = ("srt", "vtt", "ass")
+
+
+def detect_subtitle_format(text: str) -> str:
+    """Guess the subtitle format from its content (``srt``, ``vtt`` or ``ass``)."""
+    value = str(text or "").lstrip("\ufeff")
+    head = value[:400]
+    if head.startswith("WEBVTT") or "\nWEBVTT" in head:
+        return "vtt"
+    if "[Script Info]" in head or "Dialogue:" in value[:4000]:
+        return "ass"
+    if _TIME_RE.search(value):
+        return "srt"
+    if _VTT_TIME_RE.search(value):
+        return "vtt"
+    return "srt"
+
+
+def parse_vtt(text: str) -> List[Cue]:
+    """Parse WebVTT text into cues."""
+    cues: List[Cue] = []
+    clean = str(text or "").replace("\ufeff", "").replace("\r\n", "\n")
+    blocks = re.split(r"\n\s*\n", clean.strip())
+    for block in blocks:
+        lines = [line.strip() for line in block.split("\n") if line.strip()]
+        if not lines or lines[0].startswith("WEBVTT") or lines[0].startswith("NOTE"):
+            continue
+        time_index = None
+        match = None
+        for index, line in enumerate(lines):
+            found = _VTT_TIME_RE.search(line)
+            if found:
+                time_index = index
+                match = found
+                break
+        if time_index is None or match is None:
+            continue
+
+        def to_ms(h: Optional[str], m: str, s: str, ms: str) -> int:
+            return (((int(h or 0) * 60 + int(m)) * 60 + int(s)) * 1000) + int(ms)
+
+        start_ms = to_ms(match.group(1), match.group(2), match.group(3), match.group(4))
+        end_ms = to_ms(match.group(5), match.group(6), match.group(7), match.group(8))
+        body = "\n".join(lines[time_index + 1 :])
+        body = re.sub(r"<[^>]+>", "", body)
+        cues.append(
+            Cue(len(cues) + 1, _from_ms(start_ms), _from_ms(end_ms), body.strip())
+        )
+    return cues
+
+
+def to_vtt(cues: Sequence[Cue]) -> str:
+    """Build WebVTT text from cues."""
+    parts = ["WEBVTT", ""]
+    for number, cue in enumerate(cues, 1):
+        start = cue.start.replace(",", ".")
+        end = cue.end.replace(",", ".")
+        parts.append(f"{number}\n{start} --> {end}\n{cue.text}\n")
+    return "\n".join(parts)
+
+
+def _ass_time(value: str) -> str:
+    match = _TIME_RE.search(f"{value} --> {value}")
+    if not match:
+        return "0:00:00.00"
+    ms = _to_ms(match.group(1), match.group(2), match.group(3), match.group(4))
+    hours, rest = divmod(ms, 3_600_000)
+    minutes, rest = divmod(rest, 60_000)
+    seconds, millis = divmod(rest, 1000)
+    return f"{hours:d}:{minutes:02d}:{seconds:02d}.{millis // 10:02d}"
+
+
+def parse_ass(text: str) -> List[Cue]:
+    """Parse the Dialogue lines of an ASS/SSA subtitle."""
+    cues: List[Cue] = []
+    for line in str(text or "").splitlines():
+        if not line.startswith("Dialogue:"):
+            continue
+        payload = line[len("Dialogue:") :].strip()
+        parts = payload.split(",", 9)
+        if len(parts) < 10:
+            continue
+        start_raw, end_raw, body = parts[1].strip(), parts[2].strip(), parts[9]
+
+        def ass_ms(value: str) -> int:
+            match = re.match(r"(\d+):(\d{2}):(\d{2})[.](\d{2})", value)
+            if not match:
+                return 0
+            h, m, s, cs = (int(part) for part in match.groups())
+            return ((h * 60 + m) * 60 + s) * 1000 + cs * 10
+
+        start_ms = ass_ms(start_raw)
+        end_ms = ass_ms(end_raw)
+        body = re.sub(r"\{[^}]*\}", "", body)
+        body = body.replace("\\N", "\n").replace("\\n", "\n").strip()
+        cues.append(Cue(len(cues) + 1, _from_ms(start_ms), _from_ms(end_ms), body))
+    return cues
+
+
+def to_ass(cues: Sequence[Cue], font: str = "Arial", font_size: int = 20) -> str:
+    """Build a simple ASS subtitle from cues."""
+    header = (
+        "[Script Info]\nScriptType: v4.00+\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
+        "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
+        "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        f"Style: Default,{font},{font_size},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,"
+        "0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1\n\n"
+        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    )
+    lines = []
+    for cue in cues:
+        body = cue.text.replace("\n", "\\N")
+        lines.append(
+            f"Dialogue: 0,{_ass_time(cue.start)},{_ass_time(cue.end)},Default,,0,0,0,,{body}"
+        )
+    return header + "\n".join(lines) + "\n"
+
+
+def convert_subtitle_text(
+    text: str,
+    src_format: Optional[str] = None,
+    dst_format: str = "srt",
+) -> str:
+    """Convert subtitle text between SRT, VTT and ASS."""
+    target = str(dst_format or "srt").strip().lower().lstrip(".")
+    if target not in _SUPPORTED_SUBTITLE_FORMATS:
+        raise MVDError(
+            f"Unsupported subtitle format {dst_format!r}. Use one of {', '.join(_SUPPORTED_SUBTITLE_FORMATS)}."
+        )
+    source = str(src_format or "").strip().lower().lstrip(".") or detect_subtitle_format(text)
+    if source == "srt":
+        cues = parse_srt(text)
+    elif source == "vtt":
+        cues = parse_vtt(text)
+    elif source == "ass" or source == "ssa":
+        cues = parse_ass(text)
+    else:
+        raise MVDError(f"Unsupported subtitle format: {src_format!r}")
+    if not cues:
+        raise MVDError("No subtitle cues were found in the file.")
+    if target == "srt":
+        return to_srt(cues)
+    if target == "vtt":
+        return to_vtt(cues)
+    return to_ass(cues)
+
+
+def convert_subtitle_file(
+    src: Union[str, Path],
+    dst_format: str,
+    dst: Optional[Union[str, Path]] = None,
+    *,
+    offset_seconds: float = 0.0,
+) -> Path:
+    """Convert a subtitle file to another format and optionally shift the time."""
+    source = Path(src).expanduser()
+    if not source.is_file():
+        raise MVDError(f"Subtitle file not found: {source}")
+    target_format = str(dst_format or "srt").strip().lower().lstrip(".")
+    if target_format not in _SUPPORTED_SUBTITLE_FORMATS:
+        raise MVDError(
+            f"Unsupported subtitle format {dst_format!r}. Use one of {', '.join(_SUPPORTED_SUBTITLE_FORMATS)}."
+        )
+    text = source.read_text(encoding="utf-8", errors="replace")
+    source_format = detect_subtitle_format(text)
+    if source_format == "srt":
+        cues = parse_srt(text)
+    elif source_format == "vtt":
+        cues = parse_vtt(text)
+    else:
+        cues = parse_ass(text)
+    if not cues:
+        raise MVDError("No subtitle cues were found in the file.")
+    if offset_seconds:
+        offset_ms = int(round(float(offset_seconds) * 1000))
+        shifted: List[Cue] = []
+        for cue in cues:
+            match = _TIME_RE.search(f"{cue.start} --> {cue.end}")
+            if not match:
+                continue
+            start_ms = max(0, _to_ms(*match.group(1, 2, 3, 4)) + offset_ms)
+            end_ms = _to_ms(*match.group(5, 6, 7, 8)) + offset_ms
+            if end_ms <= 0:
+                continue
+            shifted.append(Cue(cue.index, _from_ms(start_ms), _from_ms(end_ms), cue.text))
+        cues = shifted
+    if target_format == "srt":
+        output = to_srt(cues)
+    elif target_format == "vtt":
+        output = to_vtt(cues)
+    else:
+        output = to_ass(cues)
+    target = Path(dst).expanduser() if dst else source.with_suffix(f".{target_format}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(output, encoding="utf-8")
+    return target
+
+
+def resync_subtitle_file(
+    src: Union[str, Path], offset_seconds: float, dst: Optional[Union[str, Path]] = None
+) -> Path:
+    """Move the timing of an existing subtitle file by *offset_seconds*."""
+    source = Path(src).expanduser()
+    if not source.is_file():
+        raise MVDError(f"Subtitle file not found: {source}")
+    text = source.read_text(encoding="utf-8", errors="replace")
+    fmt = detect_subtitle_format(text)
+    target = Path(dst).expanduser() if dst else source
+    return convert_subtitle_file(source, fmt, target, offset_seconds=offset_seconds)
+
+
+def batch_convert_subtitles(
+    files: Sequence[Union[str, Path]],
+    dst_format: str,
+    output_dir: Optional[Union[str, Path]] = None,
+    *,
+    offset_seconds: float = 0.0,
+) -> List[Dict[str, Any]]:
+    """Convert many subtitle files; errors do not stop the batch."""
+    results: List[Dict[str, Any]] = []
+    target_dir = Path(output_dir).expanduser() if output_dir else None
+    for item in files:
+        source = Path(item).expanduser()
+        try:
+            dst = None
+            if target_dir is not None:
+                dst = target_dir / f"{source.stem}.{str(dst_format).lower().lstrip('.')}"
+            path = convert_subtitle_file(source, dst_format, dst, offset_seconds=offset_seconds)
+            results.append({"src": str(source), "dst": str(path), "ok": True, "error": None})
+        except Exception as exc:
+            results.append({"src": str(source), "dst": None, "ok": False, "error": str(exc)})
+    return results
+
+
 __all__ = [
     "Cue",
     "TranslationMemory",
@@ -394,4 +634,13 @@ __all__ = [
     "translate_srt_file",
     "detect_language",
     "search_subtitles",
+    "detect_subtitle_format",
+    "parse_vtt",
+    "parse_ass",
+    "to_vtt",
+    "to_ass",
+    "convert_subtitle_text",
+    "convert_subtitle_file",
+    "resync_subtitle_file",
+    "batch_convert_subtitles",
 ]

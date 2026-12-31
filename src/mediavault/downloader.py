@@ -26,6 +26,7 @@ from typing import (
 
 from .chunks import download_in_chunks
 from .config import Config
+from .events import EventBus, EventType, emit_all
 from .exceptions import (
     DownloadError,
     FFmpegNotFoundError,
@@ -34,6 +35,9 @@ from .exceptions import (
     hint_for_error,
 )
 from .extras import fetch_lyrics, save_lyrics, transcribe_audio, write_transcript
+from .quality import resolve_profile
+from .retry import RetryPolicy
+from .webhook import WebhookSender
 from .metadata import AUDIO_FORMATS, write_metadata
 from .models import DownloadResult, MediaType
 from .notify import notify as send_notify
@@ -144,6 +148,13 @@ class MVDownloader:
         notify: Optional[Mapping[str, Any]] = None,
         plugins: Optional[Any] = None,
         convert_to: Optional[str] = None,
+        events: Optional[EventBus] = None,
+        webhook: Optional[Union[WebhookSender, Mapping[str, Any]]] = None,
+        retry_policy: Optional[RetryPolicy] = None,
+        retry_base_delay: float = 0.5,
+        retry_max_delay: float = 8.0,
+        quality_profile: Optional[str] = None,
+        quality_overrides: Optional[Mapping[str, Any]] = None,
     ):
         if retries < 1:
             raise ValueError("retries must be at least 1")
@@ -169,7 +180,7 @@ class MVDownloader:
         self.user_agents = _as_list(user_agents)
         self.max_filesize = int(max_filesize) if max_filesize else None
         self.dry_run = bool(dry_run)
-        self.resume = bool(resume)
+        self.resume_partial = bool(resume)
         self.notify = dict(notify) if notify else None
         self.convert_to = convert_to.lower().lstrip(".") if convert_to else None
         self._temp_cookie_files: List[str] = []
@@ -184,6 +195,36 @@ class MVDownloader:
             self.plugins = PluginManager(load_entry_points=True)
         self.plugins.register(self)
         self._cancel = threading.Event()
+        self._pause_event = threading.Event()
+        self._progress_lock = threading.Lock()
+        self._last_progress_emit = 0.0
+        self.events = events if isinstance(events, EventBus) else EventBus()
+        self.quality_profile = str(quality_profile).strip() if quality_profile else None
+        self.quality_overrides = dict(quality_overrides or {})
+        self.retry_policy = retry_policy or RetryPolicy(
+            max_attempts=self.retries,
+            base_delay=float(retry_base_delay),
+            max_delay=float(retry_max_delay),
+            jitter=0.25,
+        )
+        self.webhook_sender: Optional[WebhookSender] = None
+        if isinstance(webhook, WebhookSender):
+            self.webhook_sender = webhook
+        elif isinstance(webhook, Mapping) and webhook.get("url"):
+            self.webhook_sender = WebhookSender(
+                str(webhook["url"]),
+                secret=webhook.get("secret"),
+                timeout=float(webhook.get("timeout") or 5.0),
+                max_attempts=int(webhook.get("max_attempts") or 3),
+            )
+        if self.webhook_sender is not None:
+            for event_type in (
+                EventType.DOWNLOAD_STARTED,
+                EventType.DOWNLOAD_COMPLETED,
+                EventType.DOWNLOAD_FAILED,
+                EventType.DOWNLOAD_CANCELLED,
+            ):
+                self.events.on(event_type, self.webhook_sender)
 
     # ------------------------------------------------------------------ helpers
     @classmethod
@@ -209,6 +250,17 @@ class MVDownloader:
             params["user_agents"] = cfg.get("user_agents")
         if cfg.get("max_filesize"):
             params["max_filesize"] = cfg.get("max_filesize")
+        if cfg.get("quality_profile"):
+            params["quality_profile"] = cfg.get("quality_profile")
+        if cfg.get("webhook_url"):
+            params["webhook"] = {
+                "url": cfg.get("webhook_url"),
+                "secret": cfg.get("webhook_secret"),
+            }
+        if cfg.get("retry_base_delay") is not None:
+            params["retry_base_delay"] = float(cfg.get("retry_base_delay") or 0.5)
+        if cfg.get("retry_max_delay") is not None:
+            params["retry_max_delay"] = float(cfg.get("retry_max_delay") or 8.0)
         notify_cfg: Dict[str, Any] = {}
         if cfg.get("notify_system"):
             notify_cfg["system"] = True
@@ -243,7 +295,7 @@ class MVDownloader:
             "fragment_retries": self.retries,
             "socket_timeout": self.socket_timeout or 30,
             "ignoreerrors": False,
-            "continuedl": self.resume,
+            "continuedl": self.resume_partial,
         }
         if self.proxies:
             opts["proxy"] = self._rotate(self.proxies, "_proxy_index")
@@ -284,6 +336,11 @@ class MVDownloader:
         def hook(status: Dict[str, Any]) -> None:
             if self._cancel.is_set():
                 raise DownloadError("Download cancelled")
+            while self._pause_event.is_set() and not self._cancel.is_set():
+                time.sleep(0.1)
+            if self._cancel.is_set():
+                raise DownloadError("Download cancelled")
+            self._emit_progress(status)
             if self.progress_hook:
                 try:
                     self.progress_hook(status)
@@ -292,6 +349,72 @@ class MVDownloader:
 
         opts["progress_hooks"] = [hook]
         return opts
+
+    def _emit_progress(self, status: Dict[str, Any]) -> None:
+        """Emit download_progress events, at most four times per second."""
+        now = time.monotonic()
+        state = str(status.get("status") or "")
+        with self._progress_lock:
+            if state == "downloading" and now - self._last_progress_emit < 0.25:
+                return
+            self._last_progress_emit = now
+        payload = {key: status.get(key) for key in (
+            "status", "downloaded_bytes", "total_bytes", "total_bytes_estimate",
+            "speed", "eta", "filename", "info_dict",
+        ) if key in status}
+        info = payload.pop("info_dict", None)
+        if isinstance(info, dict):
+            payload["title"] = info.get("title")
+            payload["url"] = info.get("webpage_url") or info.get("original_url")
+        emit_all(self.events, EventType.DOWNLOAD_PROGRESS, payload)
+
+    # ----------------------------------------------------------- control/events
+    def on(self, event: Any, handler: Callable[..., Any], **kwargs: Any) -> Callable[[], None]:
+        """Register an event handler. Returns an unsubscribe function."""
+        return self.events.on(event, handler, **kwargs)
+
+    def pause(self) -> None:
+        """Pause running downloads (progress hooks wait until :meth:`resume`)."""
+        self._pause_event.set()
+        emit_all(self.events, EventType.DOWNLOAD_PAUSED, {"url": None})
+
+    def resume(self) -> None:
+        """Continue downloads that were paused."""
+        was_paused = self._pause_event.is_set()
+        self._pause_event.clear()
+        if was_paused:
+            emit_all(self.events, EventType.DOWNLOAD_RESUMED, {"url": None})
+
+    def is_paused(self) -> bool:
+        return self._pause_event.is_set()
+
+    def _emit_terminal(self, result: DownloadResult) -> None:
+        media = result.media_type.value if result.media_type else None
+        if result.ok:
+            emit_all(
+                self.events,
+                EventType.DOWNLOAD_COMPLETED,
+                {
+                    "url": result.url,
+                    "path": str(result.path) if result.path else None,
+                    "title": result.title,
+                    "media_type": media,
+                },
+            )
+            return
+        message = str(result.error or "")
+        if "cancel" in message.lower():
+            emit_all(
+                self.events,
+                EventType.DOWNLOAD_CANCELLED,
+                {"url": result.url, "media_type": media, "error": message},
+            )
+        else:
+            emit_all(
+                self.events,
+                EventType.DOWNLOAD_FAILED,
+                {"url": result.url, "media_type": media, "error": message},
+            )
 
     def _vault_cookie_file(self, name: str) -> str:
         """Decrypt vault cookies into a private temporary file."""
@@ -333,26 +456,34 @@ class MVDownloader:
     def _extract(self, url: str, opts: Dict[str, Any]) -> Dict[str, Any]:
         import yt_dlp
 
-        last_error: Optional[Exception] = None
+        def attempt() -> Dict[str, Any]:
+            if self._cancel.is_set():
+                raise DownloadError("Download cancelled")
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                if info is None:
+                    raise DownloadError("yt-dlp returned no information")
+                return ydl.sanitize_info(info)
+
+        def on_retry(attempt_number: int, exc: BaseException, delay: float) -> None:
+            # Each attempt extracts a fresh link, so expired or temporary URLs are renewed.
+            logger.warning(
+                "Attempt %s/%s failed: %s. Waiting %.1fs.",
+                attempt_number,
+                self.retries,
+                exc,
+                delay,
+            )
+
         try:
-            for attempt in range(1, self.retries + 1):
-                if self._cancel.is_set():
-                    raise DownloadError("Download cancelled")
-                try:
-                    with yt_dlp.YoutubeDL(opts) as ydl:
-                        info = ydl.extract_info(url, download=True)
-                        if info is None:
-                            raise DownloadError("yt-dlp returned no information")
-                        return ydl.sanitize_info(info)
-                except yt_dlp.utils.DownloadError as exc:
-                    # Each attempt extracts a fresh link, so expired or temporary URLs are renewed.
-                    last_error = exc
-                    if attempt < self.retries:
-                        logger.warning("Attempt %s/%s failed: %s", attempt, self.retries, exc)
-                        time.sleep(min(2 ** (attempt - 1), 8))
-                    else:
-                        logger.error("Download failed: %s", exc)
-            raise DownloadError(str(last_error) if last_error else "Download failed")
+            return self.retry_policy.run(
+                attempt, on_retry=on_retry, cancel=self._cancel, sleep=time.sleep
+            )
+        except DownloadError:
+            raise
+        except yt_dlp.utils.DownloadError as exc:
+            logger.error("Download failed: %s", exc)
+            raise DownloadError(str(exc)) from exc
         finally:
             self._cleanup_temp_cookies()
 
@@ -431,6 +562,8 @@ class MVDownloader:
         output_dir: Optional[Union[str, Path]] = None,
         metadata: bool = False,
     ) -> DownloadResult:
+        media_value = media_type.value if hasattr(media_type, "value") else str(media_type)
+        emit_all(self.events, EventType.DOWNLOAD_STARTED, {"url": url, "media_type": media_value})
         try:
             self._validate_url(url)
             self.plugins.run_hook("before_download", self, url, media_type)
@@ -444,20 +577,16 @@ class MVDownloader:
                 media_type=media_type,
                 hint=hint_for_error(str(exc)),
             )
-            self._append_history(result)
-            self.plugins.run_hook("on_error", self, result)
-            self._notify(result)
-            return result
+            self._emit_terminal(result)
+            return self._finish_extra(result)
 
         title = info.get("title")
         if self.dry_run or opts.get("simulate"):
             result = DownloadResult(
                 url=url, ok=True, title=title, media_type=media_type, info=info
             )
-            self._append_history(result)
-            self.plugins.run_hook("after_download", self, result)
-            self._notify(result)
-            return result
+            self._emit_terminal(result)
+            return self._finish_extra(result)
 
         path = self._resolve_path(info)
         if self.convert_to and path is not None:
@@ -474,6 +603,7 @@ class MVDownloader:
                     media_type=media_type,
                     info=info,
                 )
+                self._emit_terminal(result)
                 return self._finish_extra(result)
         if metadata and path is not None:
             cover = None
@@ -491,17 +621,13 @@ class MVDownloader:
                 media_type=media_type,
                 info=info,
             )
-            self._append_history(result)
-            self.plugins.run_hook("on_error", self, result)
-            self._notify(result)
-            return result
+            self._emit_terminal(result)
+            return self._finish_extra(result)
         result = DownloadResult(
             url=url, ok=True, path=path, title=title, media_type=media_type, info=info
         )
-        self._append_history(result)
-        self.plugins.run_hook("after_download", self, result)
-        self._notify(result)
-        return result
+        self._emit_terminal(result)
+        return self._finish_extra(result)
 
     def _auto_convert(self, path: Path) -> Path:
         from . import ffmpeg_tools
@@ -510,15 +636,34 @@ class MVDownloader:
         if path.suffix.lower() == suffix:
             return path
         target = path.with_suffix(suffix)
-        converted = ffmpeg_tools.convert_media(
-            path, target, ffmpeg_location=self.ffmpeg_location
+        emit_all(
+            self.events,
+            EventType.CONVERSION_STARTED,
+            {"source": str(path), "target": str(target), "format": self.convert_to},
         )
+        try:
+            converted = ffmpeg_tools.convert_media(
+                path, target, ffmpeg_location=self.ffmpeg_location
+            )
+        except Exception as exc:
+            emit_all(
+                self.events,
+                EventType.CONVERSION_FAILED,
+                {"source": str(path), "target": str(target), "error": str(exc)},
+            )
+            raise
         try:
             if converted.resolve() != path.resolve():
                 path.unlink()
         except OSError:
             pass
-        return Path(converted).resolve()
+        result_path = Path(converted).resolve()
+        emit_all(
+            self.events,
+            EventType.CONVERSION_COMPLETED,
+            {"source": str(path), "path": str(result_path), "format": self.convert_to},
+        )
+        return result_path
 
     def _notify(self, result: DownloadResult) -> None:
         if not self.notify:
@@ -752,6 +897,24 @@ class MVDownloader:
         **extra: Any,
     ) -> DownloadResult:
         """Download a video in the requested quality (or a specific *format_id*)."""
+        if self.quality_profile and not format_id:
+            try:
+                profile = resolve_profile(self.quality_profile, overrides=self.quality_overrides)
+            except ValueError as exc:
+                return DownloadResult(
+                    url=url, ok=False, error=str(exc), media_type=MediaType.VIDEO
+                )
+            if profile.get("audio_only"):
+                return self.music(
+                    url,
+                    fmt=str(profile.get("audio_format") or "mp3"),
+                    quality=str(profile.get("audio_quality") or "320"),
+                    output_dir=output_dir,
+                    outtmpl=outtmpl,
+                    **extra,
+                )
+            extra = dict(extra)
+            extra["format"] = profile["selector"]
         if fmt and fmt.lower().lstrip(".") not in VIDEO_FORMATS:
             return DownloadResult(
                 url=url,
@@ -1805,6 +1968,7 @@ class MVDownloader:
     def cancel(self) -> None:
         """Ask running and scheduled downloads to stop."""
         self._cancel.set()
+        self._pause_event.clear()
 
     def __enter__(self) -> "MVDownloader":
         return self

@@ -18,7 +18,13 @@ Author: **MrAmirRezaie** · GitHub: [MrAmirR3zaie](https://github.com/MrAmirR3za
 - Progress bar, dry run, playlist range and filters, channel download and a resumable queue.
 - Live streams, GIF, local ffmpeg edits, lyrics, subtitle translation, Whisper transcripts,
   comments and notifications.
-- Simple desktop window and a local web page with REST API.
+- Desktop window with live progress, queue, history and settings; optional drag and drop
+  and system tray.
+- Smart quality profiles, RSS/podcast feeds, playlist and channel sync, storage manager.
+- Event system, signed webhooks, retry policy, async library API.
+- AES-GCM encryption, cloud backup (WebDAV, Dropbox, Google Drive, S3), config export/import.
+- Local web page and REST API with API key auth, rate limit, OpenAPI and async jobs.
+- Self update of MediaVault with backup and rollback.
 - Ships `py.typed` for type checkers.
 - Optional marshal-based protection build for core modules (`tools/obfuscate.py`).
 
@@ -31,6 +37,19 @@ pip install mediavault
 ffmpeg is needed for audio extraction, merging and compression. The library checks for it
 and raises `FFmpegNotFoundError` when it is missing. Set `FFMPEG_BINARY` or pass
 `ffmpeg_location` if ffmpeg is not on `PATH`.
+
+Optional extras:
+
+```bash
+pip install "mediavault[crypto]"   # encryption (cryptography)
+pip install "mediavault[tray]"     # system tray icon (pystray, Pillow)
+pip install "mediavault[cloud]"    # S3 backup (boto3)
+pip install "mediavault[gui]"      # drag and drop (tkinterdnd2)
+pip install "mediavault[whisper]"  # speech to text (faster-whisper)
+pip install "mediavault[all]"      # all optional runtime extras
+```
+
+WebDAV, Dropbox and Google Drive backup need no extra.
 
 For development:
 
@@ -215,6 +234,49 @@ python tools/obfuscate.py --mode source --wheel
 - Obfuscation raises the cost of copying code. It is not a security boundary.
 - Publish wheels from `dist/` after building from the protected staging folder. Keep the
   readable source tree for maintenance and for source distributions.
+
+## New in 2.4.0
+
+- **Desktop window**: `mediavault gui` has Download, Queue, History and Settings tabs. It
+  shows size, speed, ETA and percent for each download and can pause, resume and cancel
+  downloads. Drag and drop needs `mediavault[gui]`; the tray icon needs `mediavault[tray]`.
+- **Smart quality**: `--quality-profile best|compatible|smallest|iphone|android|tablet|desktop|audio_only`
+  or a saved preset. Library: `mediavault.quality`.
+- **RSS and podcasts**: `mediavault rss add URL --dir podcasts`, `rss check`, `rss due`,
+  `rss history`, `rss start`. RSS 2.0, RSS 1.0 and Atom are supported.
+- **Playlist and channel sync**: `mediavault sync add URL -t music --interval 120`,
+  `sync run`, `sync due`, `sync history`, `sync start`. Only new items are downloaded.
+- **Events and webhooks**: `EventBus` emits start, progress, completed, failed, paused,
+  resumed, cancelled and conversion events. `WebhookSender` signs requests with HMAC-SHA256
+  and retries with backoff. CLI: `--webhook URL --webhook-secret SECRET`.
+- **Retry policy**: transient errors are retried with exponential backoff; permanent errors
+  (403, private video, invalid URL, ...) fail at once. Config: `retry_base_delay`,
+  `retry_max_delay`.
+- **Async API**: `AsyncMVDownloader` runs download methods in worker threads and supports
+  `parallel`, `iter_progress` and cancel on task cancellation.
+- **Encryption**: `mediavault encrypt FILE|FOLDER` and `decrypt` use AES-GCM with
+  PBKDF2-HMAC-SHA256. The password comes from `MVD_ENCRYPTION_PASSWORD` or `--password-env`.
+- **Cloud backup**: `mediavault backup run ./downloads --provider webdav --url ... --user ...`.
+  Providers: `webdav`, `dropbox`, `gdrive`, `s3`. Unchanged files are skipped and the remote
+  size is checked.
+- **Storage manager**: `mediavault storage report|duplicates|large|temp|cleanup PATH`.
+  `cleanup` is a preview unless you add `--yes`.
+- **Config sync**: `mediavault config export --out file.json` and `config import --in file.json`.
+  Secrets are written as `***` and local secrets are kept on import.
+- **Conversion presets**: `mediavault presets list|save|delete` and
+  `mediavault convert FILES --preset NAME -o DIR -j 2`.
+- **Subtitle tools**: `mediavault subs convert|resync|batch` between SRT, VTT and ASS.
+- **More ffmpeg edits**: `edit cut`, `edit aspect`, `edit social`, `edit fade`,
+  `edit convert-codec`, `edit detect-silence`, and `--watermark-scale`.
+- **Autostart**: `mediavault autostart enable|disable|status` on Linux, macOS and Windows.
+- **Self update**: `mediavault update --app` backs up the current version, installs the new
+  one and rolls back if it fails to import. Your settings stay.
+- **REST API**: `serve --api-key` (or `MVD_API_KEY`) turns on `X-API-Key` / Bearer auth;
+  `--api-rate-limit` sets requests per minute; `GET /openapi.json` describes the API.
+  Async jobs use `POST /api/download` with `"async": true` and `GET /api/downloads`. Lists
+  support `limit`, `offset` and `total`. `GET /api/files` only reads the output folder.
+- **Docker**: `Dockerfile`, `docker-compose.yml` and `docs/docker.md`.
+- **Docs**: full pages under `docs/`, see [docs/](docs/index.md).
 
 ## New in 2.2.0
 
