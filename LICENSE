@@ -1,0 +1,67 @@
+MV Downloader Attribution License (MVDAL) 1.0
+
+Copyright (c) 2024-2026 MrAmirRezaie
+
+Author: MrAmirRezaie
+Project: https://github.com/MrAmirR3zaie
+
+This license applies to the software "mv-downloader" and all of its source code,
+documentation, tests, protected modules, and build tools (the "Software").
+
+1. Attribution (required on every copy)
+
+   Any use, copy, fork, modification, redistribution, publication, or derivative
+   work of the Software, in source or binary form, must keep all of the following
+   in a clear and visible place:
+   a) the author name "MrAmirRezaie" (in source files, package metadata, CLI
+      version output, documentation, and any product or web page that offers the
+      Software);
+   b) a working link to https://github.com/MrAmirR3zaie;
+   c) this license text.
+
+   You may not remove, hide, rename, replace, or obscure the author name, the
+   project link, or this license.
+
+2. No unattributed publishing
+
+   You may not publish, upload, sublicense, sell, or distribute the Software or
+   any derivative work on PyPI, GitHub, GitLab, any other package index,
+   marketplace, website, or product without the attribution in section 1.
+   Publishing under another person's or organization's name, or without the
+   author name and project link, is a breach of this license.
+
+3. Grant
+
+   Subject to sections 1, 2, and 5, you may use, copy, modify, and share the
+   Software, including for commercial purposes, and distribute modified versions
+   under this same license.
+
+4. Termination
+
+   Your rights under this license end automatically if you breach any term.
+   After termination you must stop using and distributing the Software, remove
+   every published copy, and remove the Software from any package index or store
+   you control.
+
+5. No misleading representation
+
+   You may not claim that the author endorses, sponsors, or is affiliated with
+   your product or derivative work without written permission from the author.
+   Changed versions must be clearly marked as modified.
+
+6. No warranty
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHOR OR COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING
+   FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+   IN THE SOFTWARE.
+
+This is a source-available license with a mandatory attribution and
+no-unattributed-publishing condition. It is not an OSI-approved open source
+license.
+
+Contact: MrAmirRezaie70@gmail.com
+GitHub:  https://github.com/MrAmirR3zaie

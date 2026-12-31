@@ -1,0 +1,85 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mv-downloader"
+version = "2.1.0"
+description = "Download music, video, audio, subtitles, clips and thumbnails from YouTube and other yt-dlp supported sites."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MV Downloader Attribution License" }
+authors = [
+    { name = "MrAmirRezaie", email = "MrAmirRezaie70@gmail.com" },
+]
+keywords = [
+    "youtube",
+    "downloader",
+    "music",
+    "video",
+    "audio",
+    "subtitles",
+    "playlist",
+    "clip",
+    "search",
+    "thumbnail",
+    "yt-dlp",
+    "ffmpeg",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "License :: Other/Proprietary License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio",
+    "Topic :: Multimedia :: Video",
+    "Topic :: Utilities",
+    "Typing :: Typed",
+]
+dependencies = [
+    "yt-dlp>=2024.1.1",
+    "mutagen>=1.46",
+    "tqdm>=4.64",
+]
+
+[project.optional-dependencies]
+dev = [
+    "build>=1.0",
+    "twine>=4.0",
+    "pytest>=7.0",
+    "ruff>=0.4",
+]
+
+[project.urls]
+Homepage = "https://github.com/MrAmirR3zaie"
+Repository = "https://github.com/MrAmirR3zaie"
+Issues = "https://github.com/MrAmirR3zaie/issues"
+Changelog = "https://github.com/MrAmirR3zaie"
+
+[project.scripts]
+mv-downloader = "mv_downloader.cli:main"
+mvdl = "mv_downloader.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mv_downloader = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
