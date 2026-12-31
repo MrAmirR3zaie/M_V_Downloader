@@ -21,9 +21,9 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-import mv_downloader  # noqa: E402
-from mv_downloader import Config, CookieVault, DownloadQueue, MVDownloader, TranslationMemory  # noqa: E402
-from mv_downloader import (  # noqa: E402
+import mediavault  # noqa: E402
+from mediavault import Config, CookieVault, DownloadQueue, MVDownloader, TranslationMemory  # noqa: E402
+from mediavault import (  # noqa: E402
     chunks,
     completion,
     ffmpeg_tools,
@@ -35,10 +35,10 @@ from mv_downloader import (  # noqa: E402
 )
 import importlib  # noqa: E402
 
-vault_mod = importlib.import_module("mv_downloader.vault")
-from mv_downloader.cli import main  # noqa: E402
-from mv_downloader.exceptions import MVDError  # noqa: E402
-from mv_downloader.models import DownloadResult, MediaType  # noqa: E402
+vault_mod = importlib.import_module("mediavault.vault")
+from mediavault.cli import main  # noqa: E402
+from mediavault.exceptions import MVDError  # noqa: E402
+from mediavault.models import DownloadResult, MediaType  # noqa: E402
 
 SAMPLE_SRT = """1
 00:00:01,000 --> 00:00:03,000
@@ -495,7 +495,7 @@ def test_convert_to_option(tmp_path):
 
     with mock.patch.object(dl, "_require_ffmpeg"):
         with mock.patch.object(dl, "_extract", side_effect=_fake_extract(tmp_path)):
-            with mock.patch("mv_downloader.ffmpeg_tools.convert_media", side_effect=fake_convert) as conv:
+            with mock.patch("mediavault.ffmpeg_tools.convert_media", side_effect=fake_convert) as conv:
                 result = dl.video("https://e.com/v", fmt="mp4")
     assert result.ok and result.path == converted_target.resolve()
     assert not (tmp_path / "out.mp4").exists()
@@ -511,7 +511,7 @@ def test_convert_to_option(tmp_path):
     dl_bad = MVDownloader(output_dir=tmp_path, convert_to="mp3")
     with mock.patch.object(dl_bad, "_require_ffmpeg"):
         with mock.patch.object(dl_bad, "_extract", side_effect=_fake_extract(tmp_path, "bad.mp4")):
-            with mock.patch("mv_downloader.ffmpeg_tools.convert_media", side_effect=MVDError("ffmpeg broke")):
+            with mock.patch("mediavault.ffmpeg_tools.convert_media", side_effect=MVDError("ffmpeg broke")):
                 failed = dl_bad.video("https://e.com/v", fmt="mp4")
     assert failed.ok is False and "Conversion to mp3 failed" in failed.error
 
@@ -536,7 +536,7 @@ def test_clip_modes_and_format_id(tmp_path):
 
     with mock.patch.object(dl, "_require_ffmpeg"):
         with mock.patch.object(dl, "_extract", side_effect=_fake_extract(tmp_path, "mute_src.mp4")):
-            with mock.patch("mv_downloader.ffmpeg_tools.remove_audio", side_effect=fake_remove) as rem:
+            with mock.patch("mediavault.ffmpeg_tools.remove_audio", side_effect=fake_remove) as rem:
                 mute = dl.clip("https://e.com/v", start=1, end=2, mode="video", fmt="mp4")
     assert rem.called and mute.ok
     assert mute.path.read_bytes() == b"muted"
@@ -590,12 +590,12 @@ def test_summary_suggest_history_and_chunked(tmp_path):
         return Path(target)
 
     dl_chunks = MVDownloader(output_dir=tmp_path, proxies=["http://p1", "http://p2"])
-    with mock.patch("mv_downloader.downloader.download_in_chunks", side_effect=fake_chunks) as chunk_mock:
+    with mock.patch("mediavault.downloader.download_in_chunks", side_effect=fake_chunks) as chunk_mock:
         ok = dl_chunks.chunked("https://e.com/file.mp4", parts=3)
     assert ok.ok and ok.path == (tmp_path / "file.mp4").resolve()
     assert chunk_mock.call_args.kwargs["parts"] == 3
     assert chunk_mock.call_args.kwargs["proxies"] == ["http://p1", "http://p2"]
-    with mock.patch("mv_downloader.downloader.download_in_chunks", side_effect=MVDError("no range")):
+    with mock.patch("mediavault.downloader.download_in_chunks", side_effect=MVDError("no range")):
         bad = dl_chunks.chunked("https://e.com/file.mp4", output=tmp_path / "x.bin")
     assert bad.ok is False and "no range" in bad.error
 
@@ -630,7 +630,7 @@ def test_vault_cookiefile_and_partial_files(tmp_path, monkeypatch):
     dl._cleanup_temp_cookies()
     assert not captured["path"].exists()
 
-    from mv_downloader.utils import scan_partial_files
+    from mediavault.utils import scan_partial_files
 
     (tmp_path / "a.mp4.part").write_bytes(b"1")
     (tmp_path / "b.part").write_bytes(b"22")
@@ -713,7 +713,7 @@ def test_completion_scripts():
     zsh = completion.completion_script("zsh")
     assert "#compdef" in zsh and "compdef" in zsh
     fish = completion.completion_script("fish")
-    assert "complete -c mv-downloader" in fish and "-a queue" in fish
+    assert "complete -c mediavault" in fish and "-a queue" in fish
     with pytest.raises(ValueError):
         completion.completion_script("powershell")
 
@@ -738,8 +738,8 @@ def test_health_check_and_report(monkeypatch, tmp_path):
     monkeypatch.setattr(health, "installed_ytdlp_version", lambda: None)
     assert health.health_check()["ok"] is False
 
-    body = health.collect_issue_body("boom", {"command": "mvdl video x"})
-    assert "boom" in body and "MrAmirRezaie" in body and "command: mvdl video x" in body
+    body = health.collect_issue_body("boom", {"command": "mediavault video x"})
+    assert "boom" in body and "MrAmirRezaie" in body and "command: mediavault video x" in body
     assert "What happened" in health.collect_issue_body()
     url = health.report_issue_url("My Bug", "line1\nline2", base_url="https://example.com/issues/new")
     assert url.startswith("https://example.com/issues/new?title=%5BBug%5D+My+Bug&body=")
@@ -760,7 +760,7 @@ class _FakeServerDownloader:
 
 
 def test_websocket_helpers():
-    from mv_downloader.server import ProgressHub, websocket_accept, websocket_frame
+    from mediavault.server import ProgressHub, websocket_accept, websocket_frame
 
     assert websocket_accept("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
     short = websocket_frame(b"hi")
@@ -784,7 +784,7 @@ def test_websocket_helpers():
 
 
 def test_web_server_queue_config_progress_ws(tmp_path):
-    from mv_downloader.server import create_server
+    from mediavault.server import create_server
 
     queue = DownloadQueue(tmp_path / "q.json")
     cfg_path = tmp_path / "cfg.json"
@@ -953,11 +953,11 @@ def test_cli_new_commands_basic(tmp_path, capsys, monkeypatch):
 
     # health
     report = {"ok": True, "checks": {"python": {"ok": True, "detail": "3.9"}, "yt_dlp": {"ok": True, "detail": "1"}}, "warnings": []}
-    with mock.patch("mv_downloader.health.health_check", return_value=report):
+    with mock.patch("mediavault.health.health_check", return_value=report):
         assert main(["health"]) == 0
     out = capsys.readouterr().out
     assert "python" in out and "ok" in out
-    with mock.patch("mv_downloader.health.health_check", return_value={"ok": False, "checks": {"yt_dlp": {"ok": False, "detail": "missing"}}, "warnings": ["ffmpeg"]}):
+    with mock.patch("mediavault.health.health_check", return_value={"ok": False, "checks": {"yt_dlp": {"ok": False, "detail": "missing"}}, "warnings": ["ffmpeg"]}):
         assert main(["health", "--network", "--json"]) == 1
     assert json.loads(capsys.readouterr().out)["ok"] is False
 
@@ -1018,7 +1018,7 @@ def test_cli_summarize_suggest_search_subs_chunks_concat(tmp_path, capsys):
     assert "s.en.srt" in out and "New chapter" in out
     assert main(["search-subs", "zzzz", "-d", str(tmp_path)]) == 1
     assert "No matches" in capsys.readouterr().out
-    with mock.patch("mv_downloader.subtitles.search_subtitles", return_value=[{"file": "f", "line": 1, "text": "x"}]):
+    with mock.patch("mediavault.subtitles.search_subtitles", return_value=[{"file": "f", "line": 1, "text": "x"}]):
         assert main(["search-subs", "x", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)[0]["file"] == "f"
 
@@ -1146,10 +1146,10 @@ def test_cli_edit_new_actions(tmp_path, capsys, monkeypatch):
 
 
 def test_package_exports_and_version():
-    assert mv_downloader.__version__ == "2.3.0"
+    assert mediavault.__version__ == "2.3.0"
     for name in (
         "CookieVault", "TranslationMemory", "download_in_chunks", "summarize_text", "build_chapters",
         "detect_language", "search_subtitles", "health_check", "report_issue_url", "completion_script",
         "render_table", "colorize", "MultiTerminalProgress", "suggest_title_description",
     ):
-        assert hasattr(mv_downloader, name), name
+        assert hasattr(mediavault, name), name

@@ -113,7 +113,7 @@ def _mymemory_translate(text: str, source_lang: str, target_lang: str, timeout: 
     src = "autodetect" if source_lang in ("auto", "", None) else source_lang
     query = urlencode({"q": text, "langpair": f"{src}|{target_lang}"})
     url = f"https://api.mymemory.translated.net/get?{query}"
-    request = Request(url, headers={"User-Agent": "mv-downloader (https://github.com/MrAmirR3zaie)"})
+    request = Request(url, headers={"User-Agent": "mediavault (https://github.com/MrAmirR3zaie)"})
     try:
         with urlopen(request, timeout=timeout) as response:
             data = json.loads(response.read().decode("utf-8"))
@@ -134,7 +134,7 @@ def _libre_translate(
         "https://libretranslate.de/translate",
         data=body,
         headers={
-            "User-Agent": "mv-downloader (https://github.com/MrAmirR3zaie)",
+            "User-Agent": "mediavault (https://github.com/MrAmirR3zaie)",
             "Content-Type": "application/json",
             "Accept": "application/json",
         },
@@ -156,7 +156,7 @@ def _lingva_translate(
 ) -> str:
     src = "auto" if source_lang in ("auto", "", None) else source_lang
     url = f"https://lingva.ml/api/v1/{quote(src)}/{quote(target_lang)}/{quote(text)}"
-    request = Request(url, headers={"User-Agent": "mv-downloader (https://github.com/MrAmirR3zaie)"})
+    request = Request(url, headers={"User-Agent": "mediavault (https://github.com/MrAmirR3zaie)"})
     try:
         with urlopen(request, timeout=timeout) as response:
             data = json.loads(response.read().decode("utf-8"))

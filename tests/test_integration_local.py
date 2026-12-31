@@ -15,8 +15,8 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from mv_downloader import MVDownloader  # noqa: E402
-from mv_downloader import ffmpeg_tools, utils  # noqa: E402
+from mediavault import MVDownloader  # noqa: E402
+from mediavault import ffmpeg_tools, utils  # noqa: E402
 
 PAYLOAD = b"\x00\x00\x00\x18ftypmp42" + bytes(range(256)) * 8
 

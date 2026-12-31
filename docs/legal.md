@@ -1,6 +1,6 @@
 # Legal usage guide
 
-MV Downloader is a tool. The author does not host, provide or promote any media content.
+MediaVault is a tool. The author does not host, provide or promote any media content.
 
 ## Your responsibility
 
@@ -13,7 +13,7 @@ MV Downloader is a tool. The author does not host, provide or promote any media 
 
 ## License and attribution
 
-The project uses the **MV Downloader Attribution License 1.0** (`LICENSE`). Every copy,
+The project uses the **MediaVault Attribution License 1.0** (`LICENSE`). Every copy,
 fork, change and published version must keep the author name **MrAmirRezaie** and a link
 to **https://github.com/MrAmirR3zaie**. Publishing the project or a derivative without
 that attribution is not allowed. The license is source-available, not an OSI-approved
@@ -26,7 +26,7 @@ for any misuse, data loss or legal problem caused by using the tool.
 
 ## Reporting problems
 
-Use `mv-downloader report-issue "Short title" --error "message"` to make a prefilled bug
+Use `mediavault report-issue "Short title" --error "message"` to make a prefilled bug
 report link. Do not put private cookies, tokens or personal URLs in a public issue.
 
 Contact: MrAmirRezaie — MrAmirRezaie70@gmail.com — https://github.com/MrAmirR3zaie

@@ -1,4 +1,4 @@
-"""Helper functions for MV Downloader."""
+"""Helper functions for MediaVault."""
 
 from __future__ import annotations
 

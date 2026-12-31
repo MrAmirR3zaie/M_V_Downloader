@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
-logger = logging.getLogger("mv_downloader")
+logger = logging.getLogger("mediavault")
 
 AUDIO_FORMATS = ("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "mp4", "mkv", "webm")
 

@@ -1,4 +1,4 @@
-"""Core downloader class for MV Downloader."""
+"""Core downloader class for MediaVault."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ from .utils import (
     video_format_selector,
 )
 
-logger = logging.getLogger("mv_downloader")
+logger = logging.getLogger("mediavault")
 
 ProgressCallback = Callable[[Dict[str, Any]], None]
 
@@ -188,7 +188,7 @@ class MVDownloader:
     # ------------------------------------------------------------------ helpers
     @classmethod
     def from_config(cls, config: Union[Config, Mapping[str, Any]], **overrides: Any) -> "MVDownloader":
-        """Build a downloader from a :class:`~mv_downloader.Config` object or dict."""
+        """Build a downloader from a :class:`~mediavault.Config` object or dict."""
         cfg: Dict[str, Any] = config.as_dict() if isinstance(config, Config) else dict(config)
         params: Dict[str, Any] = {
             "output_dir": cfg.get("output_dir", "."),
@@ -530,7 +530,7 @@ class MVDownloader:
         else:
             message = f"Failed: {result.url} - {result.error}"
         try:
-            send_notify("MV Downloader", message, self.notify)
+            send_notify("MediaVault", message, self.notify)
         except Exception:  # notification must never break a download
             logger.debug("Notification failed", exc_info=True)
 

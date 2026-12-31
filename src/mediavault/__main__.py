@@ -1,4 +1,4 @@
-"""Entry point for ``python -m mv_downloader``."""
+"""Entry point for ``python -m mediavault``."""
 
 from __future__ import annotations
 

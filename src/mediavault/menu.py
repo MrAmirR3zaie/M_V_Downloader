@@ -1,4 +1,4 @@
-"""Interactive menu for MV Downloader."""
+"""Interactive menu for MediaVault."""
 
 from __future__ import annotations
 
@@ -7,10 +7,10 @@ import logging
 from .downloader import MVDownloader
 from .models import MediaType
 
-logger = logging.getLogger("mv_downloader")
+logger = logging.getLogger("mediavault")
 
 MENU = """
-Welcome to MV Downloader! (author: MrAmirRezaie - https://github.com/MrAmirR3zaie)
+Welcome to MediaVault! (author: MrAmirRezaie - https://github.com/MrAmirR3zaie)
  1. Download a single track
  2. Download a playlist
  3. Download a video

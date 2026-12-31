@@ -1,4 +1,4 @@
-# MV Downloader (فارسی)
+# MediaVault (فارسی)
 
 کتابخانه و ابزار خط فرمان برای دانلود موزیک، ویدیو، صدا، زیرنویس، پلی‌لیست و کلیپ از
 یوتیوب و همه سایت‌های پشتیبانی‌شده توسط yt-dlp.
@@ -8,33 +8,33 @@
 ## نصب
 
 ```bash
-pip install mv-downloader
+pip install mediavault
 ```
 
 ffmpeg برای استخراج صدا، ادغام، GIF و ویرایش ویدیو لازم است. برای تبدیل گفتار به نوشته:
-`pip install "mv-downloader[whisper]"`.
+`pip install "mediavault[whisper]"`.
 
 ## نمونه دستورها
 
 ```bash
-mv-downloader video "URL" -r 1080 --embed-subs --sub-langs en,fa
-mv-downloader playlist "URL" -f mp3 --items 1:10 --match-title python
-mv-downloader clip "URL" --start 1:30 --end 2:00 --mode audio
-mv-downloader queue add "URL1" "URL2" -t music --priority 5 --at "2026-12-31 22:00:00"
-mv-downloader queue run -n 3 --retry-failed
-mv-downloader summarize "URL" --max-sentences 4
-mv-downloader translate-subs "URL" --to fa --memory memory.json
-mv-downloader chunks "https://site/file.mp4" --parts 4 --proxies "http://p1,http://p2"
-mv-downloader edit burn-subs movie.mp4 --subs movie.fa.srt
-mv-downloader edit compress movie.mp4 --crf 28 --gpu
-mv-downloader vault save mylogin cookies.txt
-mv-downloader serve --host 127.0.0.1 --port 8765
+mediavault video "URL" -r 1080 --embed-subs --sub-langs en,fa
+mediavault playlist "URL" -f mp3 --items 1:10 --match-title python
+mediavault clip "URL" --start 1:30 --end 2:00 --mode audio
+mediavault queue add "URL1" "URL2" -t music --priority 5 --at "2026-12-31 22:00:00"
+mediavault queue run -n 3 --retry-failed
+mediavault summarize "URL" --max-sentences 4
+mediavault translate-subs "URL" --to fa --memory memory.json
+mediavault chunks "https://site/file.mp4" --parts 4 --proxies "http://p1,http://p2"
+mediavault edit burn-subs movie.mp4 --subs movie.fa.srt
+mediavault edit compress movie.mp4 --crf 28 --gpu
+mediavault vault save mylogin cookies.txt
+mediavault serve --host 127.0.0.1 --port 8765
 ```
 
 ## پیام‌های فارسی
 
 ```bash
-mv-downloader --lang fa video "URL" --dry-run
+mediavault --lang fa video "URL" --dry-run
 ```
 
 ## قابلیت‌های نسخه 2.3.0

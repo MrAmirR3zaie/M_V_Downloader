@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Legacy entry point for MV Downloader.
+"""Legacy entry point for MediaVault.
 
 Run the interactive menu with ``python Downloader.py``.
 Old helper functions are still importable from here.
@@ -15,8 +15,8 @@ _SRC = Path(__file__).resolve().parent / "src"
 if _SRC.is_dir() and str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from mv_downloader.cli import main  # noqa: E402
-from mv_downloader.compat import (  # noqa: E402,F401
+from mediavault.cli import main  # noqa: E402
+from mediavault.compat import (  # noqa: E402,F401
     download_audio_from_video,
     download_batch,
     download_clip,
@@ -41,7 +41,7 @@ from mv_downloader.compat import (  # noqa: E402,F401
     scheduled_download,
     search_videos,
 )
-from mv_downloader.menu import interactive_menu  # noqa: E402,F401
+from mediavault.menu import interactive_menu  # noqa: E402,F401
 
 if __name__ == "__main__":
     if len(sys.argv) == 1:

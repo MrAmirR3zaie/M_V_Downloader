@@ -2,7 +2,7 @@
 
 ## Main class
 
-`mv_downloader.MVDownloader` has these download methods:
+`mediavault.MVDownloader` has these download methods:
 
 `music`, `audio`, `video`, `compressed_video`, `playlist`, `channel`, `subtitles`,
 `translated_subtitles`, `preview`, `clip`, `chapters`, `thumbnail`, `live`, `gif`,
@@ -26,24 +26,24 @@ Every download method returns `DownloadResult(url, ok, path, title, error, hint,
 
 ## Modules
 
-- `mv_downloader.progress` — `TerminalProgress`, `progress_line`
-- `mv_downloader.queue` — `DownloadQueue`, `default_queue_path`
-- `mv_downloader.subtitles` — `parse_srt`, `clean_srt`, `shift_srt`, `translate_srt`, `translate_srt_file`
-- `mv_downloader.ffmpeg_tools` — `make_gif`, `change_speed`, `crop_video`, `add_watermark`, `loudnorm_audio`, `remove_audio`, `extract_audio`, `merge_audio`, `split_audio`
-- `mv_downloader.extras` — `fetch_lyrics`, `save_lyrics`, `transcribe_audio`, `write_transcript`
-- `mv_downloader.notify` — `notify`, `system_notify`, `send_telegram`, `send_email`
-- `mv_downloader.updater` — `check_for_update`, `update_ytdlp`, `ensure_ffmpeg`
-- `mv_downloader.plugins` — `PluginManager`
-- `mv_downloader.gui` — `launch_gui`
-- `mv_downloader.server` — `create_server`, `serve`
-- `mv_downloader.i18n` — `tr`, `normalize_language`
-- `mv_downloader.chunks` — `download_in_chunks`
-- `mv_downloader.summarize` — `summarize_text`, `build_chapters`, `chapters_to_text`
-- `mv_downloader.suggest` — `suggest_title_description`
-- `mv_downloader.output` — `colorize`, `render_table`, `MultiTerminalProgress`
-- `mv_downloader.completion` — `completion_script`
-- `mv_downloader.vault` — `CookieVault`, `encrypt_bytes`, `decrypt_bytes`
-- `mv_downloader.health` — `health_check`, `collect_issue_body`, `report_issue_url`
+- `mediavault.progress` — `TerminalProgress`, `progress_line`
+- `mediavault.queue` — `DownloadQueue`, `default_queue_path`
+- `mediavault.subtitles` — `parse_srt`, `clean_srt`, `shift_srt`, `translate_srt`, `translate_srt_file`
+- `mediavault.ffmpeg_tools` — `make_gif`, `change_speed`, `crop_video`, `add_watermark`, `loudnorm_audio`, `remove_audio`, `extract_audio`, `merge_audio`, `split_audio`
+- `mediavault.extras` — `fetch_lyrics`, `save_lyrics`, `transcribe_audio`, `write_transcript`
+- `mediavault.notify` — `notify`, `system_notify`, `send_telegram`, `send_email`
+- `mediavault.updater` — `check_for_update`, `update_ytdlp`, `ensure_ffmpeg`
+- `mediavault.plugins` — `PluginManager`
+- `mediavault.gui` — `launch_gui`
+- `mediavault.server` — `create_server`, `serve`
+- `mediavault.i18n` — `tr`, `normalize_language`
+- `mediavault.chunks` — `download_in_chunks`
+- `mediavault.summarize` — `summarize_text`, `build_chapters`, `chapters_to_text`
+- `mediavault.suggest` — `suggest_title_description`
+- `mediavault.output` — `colorize`, `render_table`, `MultiTerminalProgress`
+- `mediavault.completion` — `completion_script`
+- `mediavault.vault` — `CookieVault`, `encrypt_bytes`, `decrypt_bytes`
+- `mediavault.health` — `health_check`, `collect_issue_body`, `report_issue_url`
 
 ## Downloader additions in 2.3.0
 
@@ -63,8 +63,8 @@ Every download method returns `DownloadResult(url, ok, path, title, error, hint,
 
 ## Plugins
 
-A plugin is a file in `~/.config/mv-downloader/plugins/` or `./mv_plugins/` (or a
-package listed in the `mv_downloader.plugins` entry point group). It can define:
+A plugin is a file in `~/.config/mediavault/plugins/` or `./mediavault_plugins/` (or a
+package listed in the `mediavault.plugins` entry point group). It can define:
 
 ```python
 def register(downloader): ...
@@ -78,7 +78,7 @@ Plugin errors are logged and do not stop downloads.
 ## Local API server
 
 ```bash
-mv-downloader serve --host 127.0.0.1 --port 8765
+mediavault serve --host 127.0.0.1 --port 8765
 ```
 
 - `GET /` — small web form

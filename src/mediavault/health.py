@@ -88,7 +88,7 @@ def environment_text() -> str:
 
     return "\n".join(
         [
-            f"mv-downloader: {__version__}",
+            f"mediavault: {__version__}",
             f"author: MrAmirRezaie (https://github.com/MrAmirR3zaie)",
             f"python: {sys.version.split()[0]}",
             f"platform: {sys.platform}",

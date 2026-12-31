@@ -1,4 +1,4 @@
-"""Persistent user configuration for MV Downloader."""
+"""Persistent user configuration for MediaVault."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 
 from .exceptions import ConfigError
 
-APP_NAME = "mv-downloader"
+APP_NAME = "mediavault"
 
 DEFAULTS: Dict[str, Any] = {
     "output_dir": ".",

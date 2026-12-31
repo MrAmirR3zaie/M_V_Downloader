@@ -1,6 +1,6 @@
-# MV Downloader
+# MediaVault
 
-`mv-downloader` is a Python library and command line tool for downloading media from
+`mediavault` is a Python library and command line tool for downloading media from
 YouTube and every site supported by [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
 Author: **MrAmirRezaie** · GitHub: [MrAmirR3zaie](https://github.com/MrAmirR3zaie)
@@ -8,27 +8,27 @@ Author: **MrAmirRezaie** · GitHub: [MrAmirR3zaie](https://github.com/MrAmirR3za
 ## Install
 
 ```bash
-pip install mv-downloader
+pip install mediavault
 ```
 
 ffmpeg is needed for audio extraction, merging, GIF and video edits. Optional Whisper
-transcription needs `pip install "mv-downloader[whisper]"`.
+transcription needs `pip install "mediavault[whisper]"`.
 
 ## Quick start
 
 ```python
-from mv_downloader import MVDownloader
+from mediavault import MVDownloader
 
 dl = MVDownloader(output_dir="downloads", progress_hook=None)
 print(dl.music("https://www.youtube.com/watch?v=XXXX", fmt="mp3").path)
 ```
 
 ```bash
-mv-downloader video "URL" -r 1080 --embed-subs --sub-langs en,fa
-mv-downloader playlist "URL" -f mp3 --items 1:10 --match-title python
-mv-downloader queue add "URL1" "URL2" -t music -f mp3
-mv-downloader queue run -n 3 --retry-failed
-mv-downloader dry-run video "URL"
+mediavault video "URL" -r 1080 --embed-subs --sub-langs en,fa
+mediavault playlist "URL" -f mp3 --items 1:10 --match-title python
+mediavault queue add "URL1" "URL2" -t music -f mp3
+mediavault queue run -n 3 --retry-failed
+mediavault dry-run video "URL"
 ```
 
 ## New in 2.2.0
@@ -48,6 +48,6 @@ See the sections below and the CLI `--help` output for every command.
 - Notifications: desktop and Telegram (`--notify-system`, `--telegram`)
 - Proxy and User-Agent rotation (`--proxies`, `--user-agents`)
 - Better error hints, auto update of yt-dlp (`update`), optional ffmpeg install (`update --ffmpeg`)
-- Plugins: `mv-downloader plugins`
+- Plugins: `mediavault plugins`
 - Simple desktop window: `gui`; local web page and REST API: `serve`
 - CI workflow and docs

@@ -12,16 +12,16 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-import mv_downloader  # noqa: E402
-from mv_downloader import _branding  # noqa: E402
-from mv_downloader.cli import build_parser, main  # noqa: E402
+import mediavault  # noqa: E402
+from mediavault import _branding  # noqa: E402
+from mediavault.cli import build_parser, main  # noqa: E402
 
 
 def test_branding_record():
-    assert mv_downloader.AUTHOR == "MrAmirRezaie"
-    assert mv_downloader.GITHUB_URL == "https://github.com/MrAmirR3zaie"
-    assert mv_downloader.LICENSE_NAME == "MV Downloader Attribution License"
-    assert mv_downloader.verify_branding() is True
+    assert mediavault.AUTHOR == "MrAmirRezaie"
+    assert mediavault.GITHUB_URL == "https://github.com/MrAmirR3zaie"
+    assert mediavault.LICENSE_NAME == "MediaVault Attribution License"
+    assert mediavault.verify_branding() is True
     assert _branding.__file__.endswith("_branding.py")
 
 
@@ -30,7 +30,7 @@ def test_branding_detects_change():
     try:
         _branding.AUTHOR = "SomeoneElse"
         assert _branding.verify_branding() is False
-        with pytest.raises(mv_downloader.BrandingError):
+        with pytest.raises(mediavault.BrandingError):
             _branding.verify_branding(raise_on_error=True)
     finally:
         _branding.AUTHOR = original
@@ -54,7 +54,7 @@ def test_version_output(capsys):
         main(["--version"])
     assert exc.value.code == 0
     out = capsys.readouterr().out
-    assert mv_downloader.__version__ in out
+    assert mediavault.__version__ in out
     assert "MrAmirRezaie" in out
     assert "https://github.com/MrAmirR3zaie" in out
 

@@ -13,7 +13,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from .exceptions import MVDError
 
-DEFAULT_HEADERS = {"User-Agent": "mv-downloader (https://github.com/MrAmirR3zaie)"}
+DEFAULT_HEADERS = {"User-Agent": "mediavault (https://github.com/MrAmirR3zaie)"}
 ProgressFn = Callable[[int, int], None]
 
 

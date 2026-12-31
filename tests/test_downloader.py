@@ -12,8 +12,8 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from mv_downloader import Config, MVDownloader  # noqa: E402
-from mv_downloader.models import DownloadResult, MediaType  # noqa: E402
+from mediavault import Config, MVDownloader  # noqa: E402
+from mediavault.models import DownloadResult, MediaType  # noqa: E402
 
 
 def test_invalid_url_returns_error(tmp_path):

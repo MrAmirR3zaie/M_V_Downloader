@@ -18,14 +18,14 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from mv_downloader import Config, DownloadQueue, MVDownloader, PluginManager, TerminalProgress  # noqa: E402
-from mv_downloader import ffmpeg_tools, i18n, subtitles, updater  # noqa: E402
+from mediavault import Config, DownloadQueue, MVDownloader, PluginManager, TerminalProgress  # noqa: E402
+from mediavault import ffmpeg_tools, i18n, subtitles, updater  # noqa: E402
 
-notify_mod = importlib.import_module("mv_downloader.notify")
-from mv_downloader.cli import build_parser, main  # noqa: E402
-from mv_downloader.exceptions import MVDError, hint_for_error  # noqa: E402
-from mv_downloader.models import DownloadResult, MediaType  # noqa: E402
-from mv_downloader.progress import progress_line  # noqa: E402
+notify_mod = importlib.import_module("mediavault.notify")
+from mediavault.cli import build_parser, main  # noqa: E402
+from mediavault.exceptions import MVDError, hint_for_error  # noqa: E402
+from mediavault.models import DownloadResult, MediaType  # noqa: E402
+from mediavault.progress import progress_line  # noqa: E402
 
 
 # ---------------------------------------------------------------- progress
@@ -365,7 +365,7 @@ def test_lyrics_and_comments(tmp_path):
     dl = MVDownloader(output_dir=tmp_path)
     with mock.patch.object(dl, "info", return_value={"title": "Song", "uploader": "Singer", "duration": 200}):
         with mock.patch(
-            "mv_downloader.downloader.fetch_lyrics",
+            "mediavault.downloader.fetch_lyrics",
             return_value={"title": "Song", "artist": "Singer", "lyrics": "la la", "synced_lyrics": "[00:01.00]la la"},
         ):
             data = dl.lyrics("https://example.com/v")
@@ -373,7 +373,7 @@ def test_lyrics_and_comments(tmp_path):
     assert Path(data["path"]).is_file() and "[ti:Song]" in Path(data["path"]).read_text(encoding="utf-8")
 
     with mock.patch.object(dl, "info", return_value={"title": "Song"}):
-        with mock.patch("mv_downloader.downloader.fetch_lyrics", return_value=None):
+        with mock.patch("mediavault.downloader.fetch_lyrics", return_value=None):
             missing = dl.lyrics("https://example.com/v")
     assert missing["found"] is False and missing["path"] is None
 
@@ -400,7 +400,7 @@ def test_transcript_and_translated_subtitles(tmp_path):
     with mock.patch.object(
         dl, "music", return_value=DownloadResult(url="u", ok=True, path=audio, title="Song", media_type=MediaType.MUSIC)
     ):
-        with mock.patch("mv_downloader.downloader.transcribe_audio", return_value="hello world") as tr_mock:
+        with mock.patch("mediavault.downloader.transcribe_audio", return_value="hello world") as tr_mock:
             result = dl.transcript("https://example.com/v", model="tiny", language="en")
     assert result.ok and result.path == tmp_path / "Song.txt"
     assert result.path.read_text(encoding="utf-8") == "hello world"
@@ -409,7 +409,7 @@ def test_transcript_and_translated_subtitles(tmp_path):
     with mock.patch.object(
         dl, "music", return_value=DownloadResult(url="u", ok=True, path=audio, title="Song", media_type=MediaType.MUSIC)
     ):
-        with mock.patch("mv_downloader.downloader.transcribe_audio", side_effect=MVDError("Whisper is not installed.")):
+        with mock.patch("mediavault.downloader.transcribe_audio", side_effect=MVDError("Whisper is not installed.")):
             failed = dl.transcript("https://example.com/v")
     assert failed.ok is False and "faster-whisper" in (failed.hint or "")
 
@@ -450,7 +450,7 @@ def test_plugins_and_notifications_on_download(tmp_path):
     assert ("register", dl) in calls
     with mock.patch.object(dl, "_require_ffmpeg"):
         with mock.patch.object(dl, "_extract", side_effect=_fake_extract_factory(tmp_path)):
-            with mock.patch("mv_downloader.downloader.send_notify", return_value={}) as send:
+            with mock.patch("mediavault.downloader.send_notify", return_value={}) as send:
                 result = dl.video("https://example.com/v", fmt="mp4")
     assert result.ok
     assert ("before", "https://example.com/v") in calls
@@ -679,7 +679,7 @@ class _FakeServerDownloader:
 
 
 def test_web_server_api(tmp_path):
-    from mv_downloader.server import create_server
+    from mediavault.server import create_server
 
     server = create_server("127.0.0.1", 0, downloader=_FakeServerDownloader(tmp_path))
     port = server.server_address[1]
@@ -689,11 +689,11 @@ def test_web_server_api(tmp_path):
     try:
         with urlopen(base + "/api/health", timeout=5) as resp:
             health = json.loads(resp.read().decode("utf-8"))
-        assert health["ok"] is True and health["service"] == "mv-downloader"
+        assert health["ok"] is True and health["service"] == "mediavault"
 
         with urlopen(base + "/", timeout=5) as resp:
             page = resp.read().decode("utf-8")
-        assert "MV Downloader" in page and "MrAmirRezaie" in page
+        assert "MediaVault" in page and "MrAmirRezaie" in page
 
         with urlopen(base + "/api/history?limit=1", timeout=5) as resp:
             history = json.loads(resp.read().decode("utf-8"))
@@ -878,19 +878,19 @@ def test_cli_edit_command(tmp_path, capsys):
 
 
 def test_cli_update_plugins_and_telegram_validation(tmp_path, capsys):
-    with mock.patch("mv_downloader.updater.check_for_update", return_value={"current": "1", "latest": "2"}):
+    with mock.patch("mediavault.updater.check_for_update", return_value={"current": "1", "latest": "2"}):
         assert main(["update", "--check"]) == 0
     assert '"latest": "2"' in capsys.readouterr().out
 
-    with mock.patch("mv_downloader.cli.update_ytdlp", return_value={"ok": True, "output": ""}):
+    with mock.patch("mediavault.cli.update_ytdlp", return_value={"ok": True, "output": ""}):
         assert main(["update"]) == 0
     assert "updated" in capsys.readouterr().out
 
-    with mock.patch("mv_downloader.cli.update_ytdlp", return_value={"ok": False, "output": "line1\nERROR bad"}):
+    with mock.patch("mediavault.cli.update_ytdlp", return_value={"ok": False, "output": "line1\nERROR bad"}):
         assert main(["update"]) == 1
     assert "ERROR bad" in capsys.readouterr().err
 
-    with mock.patch("mv_downloader.cli.ensure_ffmpeg", return_value={"ok": True, "path": "/ffmpeg"}):
+    with mock.patch("mediavault.cli.ensure_ffmpeg", return_value={"ok": True, "path": "/ffmpeg"}):
         assert main(["update", "--ffmpeg"]) == 0
     assert "/ffmpeg" in capsys.readouterr().out
 
@@ -931,13 +931,13 @@ def test_config_new_defaults_and_from_config_notify(tmp_path):
 
 
 def test_gui_module_has_launcher():
-    from mv_downloader import gui
+    from mediavault import gui
 
     assert callable(gui.launch_gui)
 
 
 def test_missing_whisper_and_lyrics_errors(tmp_path):
-    from mv_downloader import extras
+    from mediavault import extras
 
     audio = tmp_path / "a.mp3"
     audio.write_bytes(b"a")

@@ -1,4 +1,4 @@
-"""MV Downloader: download music, video, audio and subtitles with yt-dlp."""
+"""MediaVault: download music, video, audio and subtitles with yt-dlp."""
 
 from __future__ import annotations
 

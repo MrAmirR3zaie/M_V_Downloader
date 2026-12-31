@@ -21,7 +21,7 @@ PAGE = """<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>MV Downloader</title>
+<title>MediaVault</title>
 <style>
 body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; }
 section { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin-top: 1rem; }
@@ -33,7 +33,7 @@ progress { width: 100%; height: 1.2rem; }
 </style>
 </head>
 <body>
-<h1>MV Downloader</h1>
+<h1>MediaVault</h1>
 <p>Author: MrAmirRezaie &middot; <a href="https://github.com/MrAmirR3zaie">GitHub</a></p>
 
 <section>
@@ -293,7 +293,7 @@ def create_server(
             if path == "/api/health":
                 from . import __version__
 
-                self._json(200, {"ok": True, "service": "mv-downloader", "version": __version__})
+                self._json(200, {"ok": True, "service": "mediavault", "version": __version__})
                 return
             if path == "/api/history":
                 query = parse_qs(parsed.query)
@@ -453,7 +453,7 @@ def serve(
         queue=queue,
         config_path=config_path,
     )
-    print(f"MV Downloader web UI: http://{host}:{port}  (Ctrl+C to stop)")
+    print(f"MediaVault web UI: http://{host}:{port}  (Ctrl+C to stop)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

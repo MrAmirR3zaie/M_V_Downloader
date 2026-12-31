@@ -44,7 +44,7 @@ def suggest_title_description(info: Dict[str, Any]) -> Dict[str, Any]:
         lines.append(f"Length: {minutes:02d}:{seconds:02d}")
     if tags:
         lines.append("Tags: " + ", ".join(tags[:8]))
-    lines.append("Downloaded with MV Downloader by MrAmirRezaie (https://github.com/MrAmirR3zaie)")
+    lines.append("Downloaded with MediaVault by MrAmirRezaie (https://github.com/MrAmirR3zaie)")
 
     return {
         "title": title,

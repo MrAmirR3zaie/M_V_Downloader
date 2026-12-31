@@ -1,6 +1,6 @@
-# MV Downloader
+# MediaVault
 
-`mv-downloader` is a Python library and command line tool for downloading music, video,
+`mediavault` is a Python library and command line tool for downloading music, video,
 audio, subtitles, playlists, clips, thumbnails and chapters from YouTube and every other
 site supported by [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
@@ -25,7 +25,7 @@ Author: **MrAmirRezaie** · GitHub: [MrAmirR3zaie](https://github.com/MrAmirR3za
 ## Installation
 
 ```bash
-pip install mv-downloader
+pip install mediavault
 ```
 
 ffmpeg is needed for audio extraction, merging and compression. The library checks for it
@@ -41,7 +41,7 @@ pip install -e ".[dev]"
 ## Library usage
 
 ```python
-from mv_downloader import MVDownloader
+from mediavault import MVDownloader
 
 dl = MVDownloader(output_dir="downloads", retries=3)
 
@@ -135,7 +135,7 @@ Useful constructor arguments:
 You can also create a downloader from saved settings:
 
 ```python
-from mv_downloader import Config, MVDownloader
+from mediavault import Config, MVDownloader
 
 dl = MVDownloader.from_config(Config(), retries=5)
 ```
@@ -143,24 +143,24 @@ dl = MVDownloader.from_config(Config(), retries=5)
 ## Command line
 
 ```bash
-mv-downloader music "URL" -f mp3 -o downloads
-mv-downloader video "URL" -r 1080 -f mp4 --embed-subs --sub-langs en,fa
-mv-downloader video "URL" --embed-thumbnail --sponsorblock --write-info-json
-mv-downloader playlist "URL" -f mp3
-mv-downloader subtitles "URL" -l en,fa
-mv-downloader preview "URL" -d 10
-mv-downloader clip "URL" --start 1:30 --end 2:00 -r 1080
-mv-downloader chapters "URL"
-mv-downloader thumbnail "URL" --convert jpg
-mv-downloader search "query" -n 5
-mv-downloader formats "URL"
-mv-downloader batch -a urls.txt -t music -j 4
-mv-downloader history -n 10
-mv-downloader info "URL"
-mv-downloader doctor
-mv-downloader config show
-mv-downloader config set audio_format flac
-mv-downloader menu        # old interactive menu
+mediavault music "URL" -f mp3 -o downloads
+mediavault video "URL" -r 1080 -f mp4 --embed-subs --sub-langs en,fa
+mediavault video "URL" --embed-thumbnail --sponsorblock --write-info-json
+mediavault playlist "URL" -f mp3
+mediavault subtitles "URL" -l en,fa
+mediavault preview "URL" -d 10
+mediavault clip "URL" --start 1:30 --end 2:00 -r 1080
+mediavault chapters "URL"
+mediavault thumbnail "URL" --convert jpg
+mediavault search "query" -n 5
+mediavault formats "URL"
+mediavault batch -a urls.txt -t music -j 4
+mediavault history -n 10
+mediavault info "URL"
+mediavault doctor
+mediavault config show
+mediavault config set audio_format flac
+mediavault menu        # old interactive menu
 ```
 
 Common options: `-o/--output-dir`, `--proxy`, `--retries`, `--rate-limit`,
@@ -169,19 +169,19 @@ Common options: `-o/--output-dir`, `--proxy`, `--retries`, `--rate-limit`,
 `--socket-timeout`, `--no-overwrites`, `--restrict-filenames`, `--no-playlist`,
 `--config-file`, `--no-config`, `-q/--quiet`, `-v/--verbose`, `--json`, `--version`.
 
-You can also run `python -m mv_downloader ...`. The old script still works:
+You can also run `python -m mediavault ...`. The old script still works:
 `python Downloader.py`.
 
 ## Settings file
 
 `Config` stores settings in JSON:
 
-- Linux: `~/.config/mv-downloader/config.json`
-- macOS: `~/Library/Application Support/mv-downloader/config.json`
-- Windows: `%APPDATA%\mv-downloader\config.json`
+- Linux: `~/.config/mediavault/config.json`
+- macOS: `~/Library/Application Support/mediavault/config.json`
+- Windows: `%APPDATA%\mediavault\config.json`
 
 ```python
-from mv_downloader import Config
+from mediavault import Config
 
 cfg = Config()
 cfg.set("audio_format", "flac")
@@ -190,7 +190,7 @@ print(cfg.get("proxy"))
 
 ## Old functions
 
-`mv_downloader.compat` (and `Downloader.py`) still expose the version 1 functions such as
+`mediavault.compat` (and `Downloader.py`) still expose the version 1 functions such as
 `download_music`, `download_video`, `download_subtitles`, `download_playlist`,
 `download_parallel`, `scheduled_download` and `download_compressed_video`. New helpers:
 `download_clip`, `download_thumbnail`, `search_videos`, `download_batch`, `list_formats`.
@@ -224,32 +224,32 @@ python tools/obfuscate.py --mode source --wheel
   writing files.
 - **Playlist range and filters**: `--items 1:5`, `--match-title REGEX`, `--min-duration`,
   `--max-duration`. Also in the library: `dl.playlist(..., items="1:5")`.
-- **Channel download**: `mv-downloader channel URL --items 1:10` or `dl.channel(url)`.
+- **Channel download**: `mediavault channel URL --items 1:10` or `dl.channel(url)`.
 - **Download queue**: `queue add URL... -t music -f mp3`, `queue list`, `queue run -n 3
   --retry-failed`, `queue clear --all`, `queue remove --id ID`. Jobs that were running when the
   program stopped go back to pending, so `queue run` continues the same queue. Library:
   `DownloadQueue(path).add(...)`, `.run(downloader)`.
-- **Live streams**: `mv-downloader live URL -d 600` or `dl.live(url, duration=600)`.
-- **GIF**: `mv-downloader gif URL --start 10 -d 3 --width 480` or `dl.gif(url, ...)`.
-- **Local ffmpeg edits**: `mv-downloader edit speed|crop|watermark|loudnorm|remove-audio|
-  extract-audio|merge-audio|split-audio|gif SRC [DST]`. Library module: `mv_downloader.ffmpeg_tools`.
-- **Lyrics**: `mv-downloader lyrics URL` finds lyrics on LRCLIB and saves a `.lrc` file.
-- **Subtitle translation**: `mv-downloader translate-subs URL --to fa` (MyMemory API).
+- **Live streams**: `mediavault live URL -d 600` or `dl.live(url, duration=600)`.
+- **GIF**: `mediavault gif URL --start 10 -d 3 --width 480` or `dl.gif(url, ...)`.
+- **Local ffmpeg edits**: `mediavault edit speed|crop|watermark|loudnorm|remove-audio|
+  extract-audio|merge-audio|split-audio|gif SRC [DST]`. Library module: `mediavault.ffmpeg_tools`.
+- **Lyrics**: `mediavault lyrics URL` finds lyrics on LRCLIB and saves a `.lrc` file.
+- **Subtitle translation**: `mediavault translate-subs URL --to fa` (MyMemory API).
   You can pass your own translator in the library.
-- **Speech to text**: `mv-downloader transcript URL --model base` uses Whisper; install it with
-  `pip install "mv-downloader[whisper]"`.
-- **Comments**: `mv-downloader comments URL -n 20`.
+- **Speech to text**: `mediavault transcript URL --model base` uses Whisper; install it with
+  `pip install "mediavault[whisper]"`.
+- **Comments**: `mediavault comments URL -n 20`.
 - **Notifications**: `--notify-system`, `--telegram TOKEN:CHAT_ID`, or email via `notify()`.
 - **Proxy and User-Agent rotation**: `--proxies URL1,URL2`, `--user-agents UA1,UA2`.
 - **Better errors**: failed results include a `hint` with a likely fix.
-- **Maintenance**: `mv-downloader update` updates yt-dlp, `update --check` compares the
+- **Maintenance**: `mediavault update` updates yt-dlp, `update --check` compares the
   installed version with PyPI, `update --ffmpeg` installs a local ffmpeg build if needed.
-- **Plugins**: files in `~/.config/mv-downloader/plugins/` or `./mv_plugins/` can define
+- **Plugins**: files in `~/.config/mediavault/plugins/` or `./mediavault_plugins/` can define
   `before_download`, `after_download`, `on_error` and `register` hooks.
-- **Desktop window**: `mv-downloader gui` (needs Tkinter).
-- **Local web page and REST API**: `mv-downloader serve --host 127.0.0.1 --port 8765`.
+- **Desktop window**: `mediavault gui` (needs Tkinter).
+- **Local web page and REST API**: `mediavault serve --host 127.0.0.1 --port 8765`.
   Endpoints: `GET /`, `GET /api/health`, `GET /api/history`, `POST /api/download`.
-- **Persian CLI messages**: `mv-downloader --lang fa ...` or `config set language fa`.
+- **Persian CLI messages**: `mediavault --lang fa ...` or `config set language fa`.
 - **CI and docs**: `.github/workflows/ci.yml`, `docs/` and `mkdocs.yml`.
 
 ### New in 2.3.0
@@ -258,7 +258,7 @@ python tools/obfuscate.py --mode source --wheel
   Higher priority runs first; jobs wait for their time. `queue partial` shows unfinished
   `*.part` files and their size, so you can see partial progress after closing the CLI.
   `queue run` continues the same files (resume).
-- **Parallel parts over proxies**: `mv-downloader chunks URL --parts 4 --proxies "http://p1,http://p2"`
+- **Parallel parts over proxies**: `mediavault chunks URL --parts 4 --proxies "http://p1,http://p2"`
   downloads a direct link in byte ranges with a different proxy per part. Library:
   `dl.chunked(url, parts=4)` or `download_in_chunks(...)`.
 - **Temporary link renewal**: every retry starts a new yt-dlp extraction, so expired
@@ -266,29 +266,29 @@ python tools/obfuscate.py --mode source --wheel
 - **Automatic conversion**: `--convert-to mp3|mp4|...` converts the result with ffmpeg
   after download. Library: `MVDownloader(convert_to="mp3")`.
 - **Clip modes**: `clip --mode audio|video|both` keeps only the sound or only the picture.
-- **Join files**: `mv-downloader concat out.mp4 part1.mp4 part2.mp4`.
+- **Join files**: `mediavault concat out.mp4 part1.mp4 part2.mp4`.
 - **More ffmpeg edits**: `edit burn-subs --subs file.srt`, `edit remove-silence`,
   `edit resize-image --width --height --quality`, `edit add-text --text` (fade-in),
   `edit resize-video`, `edit rotate-video`, `edit compress --crf --preset --gpu`
   (hardware encoder if available).
-- **Summaries and chapters**: `mv-downloader summarize URL` writes a short summary and a
+- **Summaries and chapters**: `mediavault summarize URL` writes a short summary and a
   chapter list from the subtitles. Library: `summarize_text`, `build_chapters`.
-- **Title and description help**: `mv-downloader suggest URL`.
+- **Title and description help**: `mediavault suggest URL`.
 - **Translation fallback and memory**: `translate-subs` tries MyMemory, LibreTranslate and
   Lingva in turn. `--memory` is not needed on the CLI: use
   `translate_srt_file(..., service="auto", memory="memory.json")` in the library.
 - **Language detection and subtitle search**: `detect_language(text)` and
-  `mv-downloader search-subs "words" -d folder`.
-- **History search**: `mv-downloader history --search "song"`.
+  `mediavault search-subs "words" -d folder`.
+- **History search**: `mediavault history --search "song"`.
 - **Web UI upgrade**: live progress through WebSocket (`/ws`), queue controls, settings
   editor (`GET/POST /api/config`), queue API and `/api/progress`.
-- **Shell completion**: `mv-downloader completion bash|zsh|fish`.
-- **Interactive format picker**: `mv-downloader pick URL` lists formats and asks for one.
-- **Encrypted cookie vault**: `mv-downloader vault save NAME cookies.txt`, `list`,
+- **Shell completion**: `mediavault completion bash|zsh|fish`.
+- **Interactive format picker**: `mediavault pick URL` lists formats and asks for one.
+- **Encrypted cookie vault**: `mediavault vault save NAME cookies.txt`, `list`,
   `export NAME --out cookies.txt`, `remove NAME`. Set `MVD_VAULT_PASSWORD`. Use the
   cookies with `--cookiefile vault://NAME` on the CLI or `cookiefile="vault://NAME"` in
   the library. Cookies are decrypted to a temporary file and removed after the download.
-- **Health and bug report**: `mv-downloader health`, `mv-downloader report-issue "Title" --error "..."`.
+- **Health and bug report**: `mediavault health`, `mediavault report-issue "Title" --error "..."`.
 - **Release automation**: `.github/workflows/publish.yml` (PyPI on tag),
   `.github/workflows/build-apps.yml` (PyInstaller app for Linux, macOS, Windows),
   `.github/workflows/docs.yml` (GitHub Pages).
@@ -315,12 +315,12 @@ twine check dist/*
 twine upload dist/*
 ```
 
-The package name `mv-downloader` must be available on PyPI. If it is taken, change `name`
+The package name `mediavault` must be available on PyPI. If it is taken, change `name`
 in `pyproject.toml`.
 
 ## License
 
-**MV Downloader Attribution License 1.0** (`LICENSE`). This is a source-available license.
+**MediaVault Attribution License 1.0** (`LICENSE`). This is a source-available license.
 Every copy, fork, modification and published version must keep the author name
 **MrAmirRezaie** and a link to **https://github.com/MrAmirR3zaie**. Publishing the
 project or a derivative without that attribution is not allowed. The license is not an

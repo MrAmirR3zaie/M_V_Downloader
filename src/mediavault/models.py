@@ -1,4 +1,4 @@
-"""Data models for MV Downloader."""
+"""Data models for MediaVault."""
 
 from __future__ import annotations
 

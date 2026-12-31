@@ -1,6 +1,6 @@
-"""Backwards-compatible functions from MV Downloader 1.x.
+"""Backwards-compatible functions from MediaVault 1.x.
 
-New code should use :class:`mv_downloader.MVDownloader` instead.
+New code should use :class:`mediavault.MVDownloader` instead.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from .downloader import MVDownloader
 from .models import MediaType
 from .utils import check_ffmpeg, find_ffmpeg
 
-logger = logging.getLogger("mv_downloader")
+logger = logging.getLogger("mediavault")
 
 
 def _dl(proxy: Optional[str], output_dir: str) -> MVDownloader:

@@ -9,14 +9,14 @@ from typing import Any, Iterable, List, Optional
 
 from .config import default_config_path
 
-logger = logging.getLogger("mv_downloader")
+logger = logging.getLogger("mediavault")
 
 HOOKS = ("before_download", "after_download", "on_error")
 
 
 def default_plugin_dirs() -> List[Path]:
     """Default folders that are searched for plugin files."""
-    return [default_config_path().parent / "plugins", Path.cwd() / "mv_plugins"]
+    return [default_config_path().parent / "plugins", Path.cwd() / "mediavault_plugins"]
 
 
 class PluginManager:
@@ -58,7 +58,7 @@ class PluginManager:
                     logger.warning("Could not load plugin %s: %s", file, exc)
 
     def _load_file(self, file: Path) -> None:
-        name = f"mv_downloader_plugin_{file.stem}"
+        name = f"mediavault_plugin_{file.stem}"
         spec = importlib.util.spec_from_file_location(name, file)
         if spec is None or spec.loader is None:
             return
@@ -71,9 +71,9 @@ class PluginManager:
             from importlib.metadata import entry_points
 
             try:
-                found = entry_points(group="mv_downloader.plugins")
+                found = entry_points(group="mediavault.plugins")
             except TypeError:  # Python 3.9
-                found = entry_points().get("mv_downloader.plugins", [])
+                found = entry_points().get("mediavault.plugins", [])
             for entry in found:
                 try:
                     self.add(entry.load())

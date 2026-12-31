@@ -36,7 +36,7 @@ def fetch_lyrics(
     request = Request(
         url,
         headers={
-            "User-Agent": "mv-downloader (https://github.com/MrAmirR3zaie)",
+            "User-Agent": "mediavault (https://github.com/MrAmirR3zaie)",
             "Accept": "application/json",
         },
     )

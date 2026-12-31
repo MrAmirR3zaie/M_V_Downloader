@@ -24,7 +24,7 @@ def installed_ytdlp_version() -> Optional[str]:
 def latest_pypi_version(package: str = "yt-dlp", timeout: float = 5.0) -> Optional[str]:
     """Ask PyPI for the newest version of *package*. Return None on network errors."""
     url = f"https://pypi.org/pypi/{package}/json"
-    request = Request(url, headers={"User-Agent": "mv-downloader (https://github.com/MrAmirR3zaie)"})
+    request = Request(url, headers={"User-Agent": "mediavault (https://github.com/MrAmirR3zaie)"})
     try:
         with urlopen(request, timeout=timeout) as response:
             data: Dict[str, Any] = json.loads(response.read().decode("utf-8"))

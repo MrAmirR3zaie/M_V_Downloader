@@ -11,7 +11,7 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from mv_downloader.utils import (  # noqa: E402
+from mediavault.utils import (  # noqa: E402
     format_bytes,
     format_duration,
     is_supported_url,

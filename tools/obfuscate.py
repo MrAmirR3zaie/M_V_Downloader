@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a protected (obfuscated) copy of the mv_downloader package.
+"""Build a protected (obfuscated) copy of the mediavault package.
 
 The author identity lives in ``_branding.py`` as a compressed marshal record.
 Selected core modules can be stored as compressed marshal bytecode (or as
@@ -37,12 +37,12 @@ from typing import Iterable
 
 AUTHOR = "MrAmirRezaie"
 GITHUB_URL = "https://github.com/MrAmirR3zaie"
-LICENSE_NAME = "MV Downloader Attribution License"
-PACKAGE_NAME = "mv-downloader"
+LICENSE_NAME = "MediaVault Attribution License"
+PACKAGE_NAME = "mediavault"
 COPYRIGHT_YEARS = "2024-2026"
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = ROOT / "src" / "mv_downloader"
+PACKAGE = ROOT / "src" / "mediavault"
 DEFAULT_OUT = ROOT / "build" / "obfuscated"
 DEFAULT_MODULES = (
     "downloader.py",
@@ -99,7 +99,7 @@ def branding_source() -> str:
     }
     blob = encode_blob(marshal.dumps(payload, 4))
     signature = branding_digest(AUTHOR, GITHUB_URL, LICENSE_NAME)
-    return f'''"""Author identity record for MV Downloader.
+    return f'''"""Author identity record for MediaVault.
 
 The record is compressed and marshaled with the author name. The signature is
 checked on import, so removing or replacing the author breaks the package.
@@ -153,7 +153,7 @@ def verify_branding(raise_on_error: bool = False) -> bool:
     """Return True when the author identity is intact.
 
     With ``raise_on_error=True`` a changed or removed author raises
-    :class:`mv_downloader.exceptions.BrandingError`.
+    :class:`mediavault.exceptions.BrandingError`.
     """
     ok = (
         _digest() == SIGNATURE
@@ -164,7 +164,7 @@ def verify_branding(raise_on_error: bool = False) -> bool:
         from .exceptions import BrandingError
 
         raise BrandingError(
-            "The author identity of mv-downloader was changed. "
+            "The author identity of mediavault was changed. "
             "Keep the name MrAmirRezaie and {GITHUB_URL}; see LICENSE."
         )
     return ok
@@ -186,7 +186,7 @@ def loader_source(blob: str, mode: str) -> str:
             '_exec(compile(_payload.decode("utf-8"), __file__, "exec"), globals())\n'
             "del _payload\n"
         )
-    return f'''# Protected module for MV Downloader.
+    return f'''# Protected module for MediaVault.
 # Author: {AUTHOR} - {GITHUB_URL}
 # Removing this notice or republishing without attribution breaches LICENSE.
 
@@ -196,7 +196,7 @@ import sys as _sys
 import zlib as _zlib
 
 if _sys.version_info < (3, 9):  # pragma: no cover
-    raise RuntimeError("mv-downloader needs Python 3.10 or newer")
+    raise RuntimeError("mediavault needs Python 3.10 or newer")
 
 _BLOB = (
 {format_blob_lines(blob)}
@@ -231,7 +231,7 @@ def obfuscate_package(
     out = out.resolve()
     if out.exists():
         shutil.rmtree(out)
-    target_pkg = out / "src" / "mv_downloader"
+    target_pkg = out / "src" / "mediavault"
     shutil.copytree(PACKAGE, target_pkg, ignore=IGNORE)
     write_branding(target_pkg)
 
@@ -282,22 +282,22 @@ def build_wheel(staging: Path) -> Path:
     ]
     print("Running:", " ".join(cmd))
     subprocess.run(cmd, check=True, cwd=str(ROOT))
-    wheels = sorted(dist.glob("mv_downloader-*.whl"), key=lambda p: p.stat().st_mtime, reverse=True)
+    wheels = sorted(dist.glob("mediavault-*.whl"), key=lambda p: p.stat().st_mtime, reverse=True)
     if not wheels:
         raise RuntimeError("Wheel build finished but no wheel was found in dist/")
     return wheels[0]
 
 
 def main(argv: Iterable[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Build a protected mv_downloader package.")
+    parser = argparse.ArgumentParser(description="Build a protected mediavault package.")
     parser.add_argument("--mode", choices=["marshal", "source"], default="marshal",
                         help="Encoding for protected modules (default: marshal).")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT,
                         help="Staging directory (default: build/obfuscated).")
     parser.add_argument("--modules", nargs="+", default=list(DEFAULT_MODULES),
-                        help="Module files inside mv_downloader to protect.")
+                        help="Module files inside mediavault to protect.")
     parser.add_argument("--branding-only", action="store_true",
-                        help="Only regenerate src/mv_downloader/_branding.py.")
+                        help="Only regenerate src/mediavault/_branding.py.")
     parser.add_argument("--wheel", action="store_true",
                         help="Build the wheel after obfuscation.")
     args = parser.parse_args(list(argv) if argv is not None else None)

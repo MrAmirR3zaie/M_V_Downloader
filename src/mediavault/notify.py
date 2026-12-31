@@ -12,7 +12,7 @@ from typing import Any, Dict, Mapping, Optional
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-logger = logging.getLogger("mv_downloader")
+logger = logging.getLogger("mediavault")
 
 
 def system_notify(title: str, message: str) -> bool:
@@ -38,7 +38,7 @@ def system_notify(title: str, message: str) -> bool:
                 "$text.Item(0).AppendChild($template.CreateTextNode('{}')) > $null; "
                 "$text.Item(1).AppendChild($template.CreateTextNode('{}')) > $null; "
                 "$toast = [Windows.UI.Notifications.ToastNotification]::new($template); "
-                "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('MV Downloader')"
+                "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('MediaVault')"
                 ".Show($toast)"
             ).format(_powershell_escape(title), _powershell_escape(message))
             subprocess.run(

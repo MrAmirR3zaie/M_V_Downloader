@@ -1,10 +1,10 @@
-"""Exceptions raised by MV Downloader."""
+"""Exceptions raised by MediaVault."""
 
 from __future__ import annotations
 
 
 class MVDError(Exception):
-    """Base class for all MV Downloader errors."""
+    """Base class for all MediaVault errors."""
 
 
 class DownloadError(MVDError):
@@ -29,8 +29,8 @@ class BrandingError(MVDError):
 
 _ERROR_HINTS = (
     (("invalid url",), "The URL must start with http:// or https:// and have a host name."),
-    (("ffmpeg was not found", "ffmpeg was not found"), "Install ffmpeg or run: mvdl update --ffmpeg"),
-    (("unsupported url",), "Update yt-dlp (mvdl update) or check that the site is supported."),
+    (("ffmpeg was not found", "ffmpeg was not found"), "Install ffmpeg or run: mediavault update --ffmpeg"),
+    (("unsupported url",), "Update yt-dlp (mediavault update) or check that the site is supported."),
     (("sign in", "login required", "private video", "members-only"), "Use --cookies-from-browser chrome (or firefox) to send your cookies."),
     (("confirm your age", "age-restricted", "age restricted", "this video is age"), "Sign in with cookies from your browser to see age-restricted media."),
     (("not available in your country", "geo restricted", "geo-restricted", "blocked in your country", "blocked it in your country"), "Try a proxy with --proxy."),

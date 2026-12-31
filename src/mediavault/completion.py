@@ -19,7 +19,7 @@ OPTIONS = (
 )
 
 
-def completion_script(shell: str, program: str = "mv-downloader") -> str:
+def completion_script(shell: str, program: str = "mediavault") -> str:
     """Return the completion script text for *shell* (bash, zsh or fish)."""
     shell = (shell or "").strip().lower()
     commands = " ".join(COMMANDS)

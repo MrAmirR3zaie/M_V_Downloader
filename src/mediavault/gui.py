@@ -1,4 +1,4 @@
-"""Simple Tkinter desktop window for MV Downloader."""
+"""Simple Tkinter desktop window for MediaVault."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def launch_gui() -> int:
         ) from exc
 
     root = tk.Tk()
-    root.title("MV Downloader - MrAmirRezaie")
+    root.title("MediaVault - MrAmirRezaie")
     root.geometry("620x360")
 
     url_var = tk.StringVar()
@@ -98,13 +98,13 @@ def launch_gui() -> int:
             text = f"OK: {result.path}" if result.ok else f"FAILED: {result.error}"
         except Exception as exc:
             text = f"Error: {exc}"
-        root.after(0, lambda: messagebox.showinfo("MV Downloader", text))
+        root.after(0, lambda: messagebox.showinfo("MediaVault", text))
         root.after(0, lambda: status_var.set(text))
 
     def start() -> None:
         url = url_var.get().strip()
         if not url:
-            messagebox.showwarning("MV Downloader", "Enter a URL.")
+            messagebox.showwarning("MediaVault", "Enter a URL.")
             return
         status_var.set("Downloading...")
         threading.Thread(

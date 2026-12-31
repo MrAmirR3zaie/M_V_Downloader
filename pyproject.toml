@@ -8,7 +8,7 @@ version = "2.3.0"
 description = "Download music, video, audio, subtitles, clips and thumbnails from YouTube and other yt-dlp supported sites."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MV Downloader Attribution License" }
+license = { text = "MediaVault Attribution License" }
 authors = [
     { name = "MrAmirRezaie", email = "MrAmirRezaie70@gmail.com" },
 ]
@@ -73,8 +73,7 @@ Issues = "https://github.com/MrAmirR3zaie/issues"
 Changelog = "https://github.com/MrAmirR3zaie"
 
 [project.scripts]
-mv-downloader = "mv_downloader.cli:main"
-mvdl = "mv_downloader.cli:main"
+mediavault = "mediavault.cli:main"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
@@ -83,7 +82,7 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-mv_downloader = ["py.typed"]
+mediavault = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

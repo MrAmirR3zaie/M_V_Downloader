@@ -1,4 +1,4 @@
-"""Command line interface for MV Downloader."""
+"""Command line interface for MediaVault."""
 
 from __future__ import annotations
 
@@ -81,7 +81,7 @@ def _add_playlist_filters(parser: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="mv-downloader",
+        prog="mediavault",
         description="Download music, video, audio and subtitles with yt-dlp.",
     )
     parser.add_argument("--lang", choices=["en", "fa"], help="CLI message language.")
@@ -1268,7 +1268,7 @@ def _run_doctor() -> int:
         whisper_status = "yes"
     except Exception:
         whisper_status = "no"
-    print(f"mv-downloader : {__version__}")
+    print(f"mediavault : {__version__}")
     print("author        : MrAmirRezaie (https://github.com/MrAmirR3zaie)")
     print(f"python        : {sys.version.split()[0]}")
     print(f"yt-dlp        : {ytdlp_version}")
