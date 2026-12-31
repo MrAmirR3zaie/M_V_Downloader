@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "MediaVault"
-version = "2.4.0"
+version = "3.0.0"
 description = "Download music, video, audio, subtitles, clips and thumbnails from YouTube and other yt-dlp supported sites."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -42,6 +42,14 @@ keywords = [
     "rest-api",
     "media-converter",
     "desktop",
+    "sqlite",
+    "media-library",
+    "web-dashboard",
+    "scheduler",
+    "torrent",
+    "oauth",
+    "plugins",
+    "multi-user",
 ]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -79,6 +87,7 @@ crypto = ["cryptography>=42.0"]
 tray = ["pystray>=0.19", "Pillow>=10.0"]
 cloud = ["boto3>=1.34"]
 gui = ["tkinterdnd2>=0.4"]
+torrent = ["libtorrent>=2.0"]
 all = [
     "cryptography>=42.0",
     "pystray>=0.19",

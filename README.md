@@ -24,6 +24,16 @@ Author: **MrAmirRezaie** · GitHub: [MrAmirR3zaie](https://github.com/MrAmirR3za
 - Event system, signed webhooks, retry policy, async library API.
 - AES-GCM encryption, cloud backup (WebDAV, Dropbox, Google Drive, S3), config export/import.
 - Local web page and REST API with API key auth, rate limit, OpenAPI and async jobs.
+- SQLite database, media library with ffprobe metadata and covers, and a full web dashboard
+  with live WebSocket progress (3.0).
+- Multi-user auth with roles, hashed tokens, device pairing, audit log and SSRF guard (3.0).
+- Time-window scheduler, parallel SQLite queue, direct HTTP downloads with resume and
+  optional torrent support (`mediavault[torrent]`, 3.0).
+- Media tools: scene detection, smart compression, delogo, conversion queue with platform
+  presets, more extractors (Spotify metadata, TikTok, Twitter/X) (3.0).
+- Distributed workers, typed plugins with trust rules, OAuth for Google Drive and Dropbox,
+  analytics reports, verified ZIP backups (3.0).
+- Desktop themes, library tab, ffplay-based player tab and tray progress (3.0).
 - Self update of MediaVault with backup and rollback.
 - Ships `py.typed` for type checkers.
 - Optional marshal-based protection build for core modules (`tools/obfuscate.py`).
@@ -46,6 +56,7 @@ pip install "mediavault[tray]"     # system tray icon (pystray, Pillow)
 pip install "mediavault[cloud]"    # S3 backup (boto3)
 pip install "mediavault[gui]"      # drag and drop (tkinterdnd2)
 pip install "mediavault[whisper]"  # speech to text (faster-whisper)
+pip install "mediavault[torrent]"  # BitTorrent (libtorrent)
 pip install "mediavault[all]"      # all optional runtime extras
 ```
 
@@ -234,6 +245,29 @@ python tools/obfuscate.py --mode source --wheel
 - Obfuscation raises the cost of copying code. It is not a security boundary.
 - Publish wheels from `dist/` after building from the protected staging folder. Keep the
   readable source tree for maintenance and for source distributions.
+
+## New in 3.0.0
+
+- **SQLite library and database**: `mediavault db init`, `migrate`, `backup`, `restore`;
+  `mediavault library scan --dir ~/Videos`, `library list --query ...`, covers, rename and delete.
+- **Web dashboard**: `mediavault serve --db ... --scheduler` serves a full dashboard with live
+  WebSocket progress, queue, library, analytics, conversions, backups, scheduler, users,
+  devices, tokens, plugins and audit log. See [docs/phase2.md](docs/phase2.md).
+- **Multi-user auth**: roles (`admin`, `editor`, `viewer`), hashed tokens, device pairing,
+  audit log and SSRF guard; old API key and no-user local mode still work.
+- **Scheduler and queue**: `mediavault schedule set --windows "mon-fri 02:00-06:00" --tz Asia/Tehran`,
+  parallel SQLite queue, retries and priorities.
+- **Direct and torrent**: `mediavault direct URL --parts 4 --recover`; optional
+  `mediavault torrent add MAGNET` needs `pip install "mediavault[torrent]"`.
+- **Media tools**: `mediavault media scenes|split|silence|compress|cover|delogo`,
+  `mediavault conversions add FILE --preset telegram_small` and `conversions run`.
+- **More extractors**: YouTube, Instagram, TikTok, Twitter/X, yt-dlp sites and metadata-only
+  Spotify (oEmbed/Web API, no DRM bypass).
+- **Workers, plugins, OAuth**: `mediavault workers register`, `mediavault worker`, plugin
+  types and trust rules, `mediavault oauth login google|dropbox` with your own client IDs.
+- **Analytics and backups**: `mediavault analytics summary|export`, `mediavault dbbackup create|verify|restore`.
+- **Desktop window**: light/dark/system themes, Library tab, ffplay Player tab (pause, stop,
+  fullscreen, seek, speed, volume, subtitles) and tray progress.
 
 ## New in 2.4.0
 

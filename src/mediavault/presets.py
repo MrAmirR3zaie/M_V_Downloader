@@ -79,6 +79,83 @@ PRESETS: Dict[str, Dict[str, Any]] = {
         "audio_only": True,
         "args": ["-vn", "-c:a", "copy"],
     },
+    # ---- Platform presets (Phase 2) -------------------------------------
+    "youtube_1080": {
+        "description": "YouTube 1080p: MP4 H.264 + AAC",
+        "ext": "mp4",
+        "audio_only": False,
+        "args": [
+            "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2",
+            "-c:v", "libx264", "-crf", "22", "-preset", "medium",
+            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+        ],
+    },
+    "youtube_720": {
+        "description": "YouTube 720p: MP4 H.264 + AAC",
+        "ext": "mp4",
+        "audio_only": False,
+        "args": [
+            "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2",
+            "-c:v", "libx264", "-crf", "23", "-preset", "medium",
+            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
+        ],
+    },
+    "instagram_vertical": {
+        "description": "Instagram vertical 9:16 (1080x1920)",
+        "ext": "mp4",
+        "audio_only": False,
+        "args": [
+            "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2",
+            "-c:v", "libx264", "-crf", "23", "-preset", "medium",
+            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+        ],
+    },
+    "instagram_square": {
+        "description": "Instagram square 1:1 (1080x1080)",
+        "ext": "mp4",
+        "audio_only": False,
+        "args": [
+            "-vf", "scale=1080:1080:force_original_aspect_ratio=decrease,pad=1080:1080:(ow-iw)/2:(oh-ih)/2",
+            "-c:v", "libx264", "-crf", "23", "-preset", "medium",
+            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+        ],
+    },
+    "instagram_reels": {
+        "description": "Instagram Reels: vertical 720x1280, small file",
+        "ext": "mp4",
+        "audio_only": False,
+        "args": [
+            "-vf", "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2",
+            "-c:v", "libx264", "-crf", "26", "-preset", "medium",
+            "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
+        ],
+    },
+    "telegram_mp4": {
+        "description": "Telegram compatible MP4, 720p",
+        "ext": "mp4",
+        "audio_only": False,
+        "args": [
+            "-vf", "scale=1280:720:force_original_aspect_ratio=decrease",
+            "-c:v", "libx264", "-crf", "24", "-preset", "medium", "-profile:v", "main",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+        ],
+    },
+    "telegram_small": {
+        "description": "Telegram small file, 480p",
+        "ext": "mp4",
+        "audio_only": False,
+        "args": [
+            "-vf", "scale=854:480:force_original_aspect_ratio=decrease",
+            "-c:v", "libx264", "-crf", "30", "-preset", "fast",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
+        ],
+    },
+    "telegram_voice": {
+        "description": "Telegram voice: OGG Opus, 32 kbps",
+        "ext": "ogg",
+        "audio_only": True,
+        "args": ["-vn", "-c:a", "libopus", "-b:a", "32k"],
+    },
 }
 
 

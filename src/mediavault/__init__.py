@@ -11,12 +11,15 @@ from ._branding import (
     verify_branding,
 )
 from .aio import AsyncMVDownloader
+from .analytics import Analytics
+from .auth import AuthError, AuthManager
 from .autostart import (
     autostart_status,
     disable_autostart,
     enable_autostart,
     is_autostart_enabled,
 )
+from .backup import BackupManager, BackupScheduler
 from .chunks import download_in_chunks
 from .cloud import (
     CloudBackup,
@@ -40,6 +43,8 @@ from .crypto import (
     encrypt_file,
     is_encrypted_file,
 )
+from .db import Database, open_database
+from .direct import DirectDownloader, RecoveryManager
 from .downloader import MVDownloader
 from .events import Event, EventBus, EventType
 from .exceptions import (
@@ -54,8 +59,10 @@ from .exceptions import (
     UnsupportedFormatError,
     hint_for_error,
 )
+from .extractors import ExtractorRegistry, MediaInfo, extract_with_ytdlp
 from .extras import fetch_lyrics, save_lyrics, transcribe_audio, write_transcript
 from .health import collect_issue_body, health_check, report_issue_url
+from .library import MediaLibrary, probe_media
 from .i18n import (
     available_languages,
     load_catalog_dir,
@@ -63,9 +70,19 @@ from .i18n import (
     tr,
 )
 from .metadata import detect_audio_format, write_metadata
+from .mediapro import (
+    ConversionQueue,
+    ThumbnailGenerator,
+    analyze_silence,
+    detect_scenes,
+    remove_watermark,
+    smart_compress,
+    split_scenes,
+)
 from .models import DownloadResult, MediaType
 from .notify import notify
 from .output import MultiTerminalProgress, colorize, render_table
+from .player import MediaPlayer, build_play_command
 from .plugins import PluginManager
 from .presets import apply_preset, batch_convert, list_presets, save_preset
 from .progress import TerminalProgress, progress_line
@@ -82,6 +99,7 @@ from .quality import (
 from .queue import DownloadQueue, default_queue_path
 from .retry import RetryPolicy, backoff_delays, classify_error, is_transient_error, retry_call
 from .rss import Feed, FeedItem, FeedManager, FeedStore, parse_feed
+from .scheduler import DownloadScheduler, describe_windows, parse_windows
 from .storage import (
     check_free_space,
     cleanup,
@@ -111,6 +129,7 @@ from .subtitles import (
 from .suggest import suggest_title_description
 from .summarize import build_chapters, summarize_text
 from .sync import Scheduler, SyncManager
+from .torrent import TorrentEngine, torrent_available
 from .updater import (
     check_for_update,
     check_mediavault_update,
@@ -128,15 +147,47 @@ from .utils import (
 )
 from .vault import CookieVault, default_vault_path
 from .webhook import WebhookSender, sign_body, verify_signature
+from .workers import WorkerClient, WorkerQueue, register_worker
 
-__version__ = "2.4.0"
+__version__ = "3.0.0"
 
 # Stop the package when the author identity was edited out.
 verify_branding(raise_on_error=True)
 
 __all__ = [
     "AUTHOR",
+    "Analytics",
     "AsyncMVDownloader",
+    "AuthError",
+    "AuthManager",
+    "BackupManager",
+    "BackupScheduler",
+    "ConversionQueue",
+    "Database",
+    "DirectDownloader",
+    "DownloadScheduler",
+    "ExtractorRegistry",
+    "MediaInfo",
+    "MediaLibrary",
+    "MediaPlayer",
+    "RecoveryManager",
+    "ThumbnailGenerator",
+    "TorrentEngine",
+    "WorkerClient",
+    "WorkerQueue",
+    "analyze_silence",
+    "build_play_command",
+    "describe_windows",
+    "detect_scenes",
+    "extract_with_ytdlp",
+    "open_database",
+    "parse_windows",
+    "probe_media",
+    "register_worker",
+    "remove_watermark",
+    "smart_compress",
+    "split_scenes",
+    "torrent_available",
     "COPYRIGHT",
     "CloudBackup",
     "CloudError",

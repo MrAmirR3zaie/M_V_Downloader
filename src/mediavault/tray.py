@@ -22,14 +22,23 @@ def tray_available() -> bool:
         return False
 
 
-def _make_image() -> Any:
+def _make_image(progress: Optional[float] = None, paused: bool = False) -> Any:
     from PIL import Image, ImageDraw
 
-    image = Image.new("RGB", (64, 64), (48, 44, 122))
+    background = (48, 44, 122)
+    if paused:
+        background = (150, 96, 20)
+    elif progress is not None and progress >= 100:
+        background = (28, 120, 68)
+    image = Image.new("RGB", (64, 64), background)
     draw = ImageDraw.Draw(image)
     draw.rectangle((12, 14, 20, 46), fill=(255, 255, 255))
     draw.polygon([(22, 22), (38, 14), (38, 46), (22, 38)], fill=(255, 255, 255))
     draw.rectangle((40, 30, 54, 46), fill=(255, 255, 255))
+    if progress is not None:
+        width = int(max(0.0, min(100.0, float(progress))) * 0.52)
+        draw.rectangle((6, 54, 6 + width, 60), fill=(255, 255, 255))
+        draw.rectangle((6, 54, 58, 60), outline=(255, 255, 255))
     return image
 
 
@@ -44,6 +53,7 @@ class TrayApp:
         on_resume: Optional[Callable[[], None]] = None,
         on_cancel: Optional[Callable[[], None]] = None,
         on_quit: Optional[Callable[[], None]] = None,
+        on_open_folder: Optional[Callable[[], None]] = None,
         title: str = "MediaVault",
     ):
         if not tray_available():
@@ -56,9 +66,13 @@ class TrayApp:
         self.on_resume = on_resume
         self.on_cancel = on_cancel
         self.on_quit = on_quit
+        self.on_open_folder = on_open_folder
         self.title = title
         self._icon: Any = None
         self._thread: Optional[threading.Thread] = None
+        self._progress: Optional[float] = None
+        self._paused = False
+        self._active = 0
 
     def _menu(self) -> Any:
         import pystray
@@ -80,6 +94,9 @@ class TrayApp:
             items.append(pystray.MenuItem("Resume", lambda icon, item: call(self.on_resume)))
         if self.on_cancel:
             items.append(pystray.MenuItem("Cancel downloads", lambda icon, item: call(self.on_cancel)))
+        if self.on_open_folder:
+            items.append(pystray.Menu.SEPARATOR)
+            items.append(pystray.MenuItem("Open downloads folder", lambda icon, item: call(self.on_open_folder)))
         items.append(pystray.Menu.SEPARATOR)
         items.append(pystray.MenuItem("Exit", lambda icon, item: self.stop()))
         return pystray.Menu(*items)
@@ -115,6 +132,35 @@ class TrayApp:
                 self.on_quit()
             except Exception:
                 logger.debug("on_quit failed", exc_info=True)
+
+    def set_progress(
+        self,
+        percent: Optional[float] = None,
+        *,
+        speed: Optional[str] = None,
+        active: int = 0,
+        paused: bool = False,
+    ) -> None:
+        """Update the tray icon, progress bar and tooltip text."""
+        self._progress = percent
+        self._active = active
+        self._paused = paused
+        if self._icon is None:
+            return
+        parts = [self.title]
+        if paused:
+            parts.append("Paused")
+        elif percent is not None:
+            parts.append(f"{float(percent):.0f}%")
+        if speed:
+            parts.append(str(speed))
+        if active:
+            parts.append(f"{active} active")
+        try:
+            self._icon.title = " - ".join(parts)
+            self._icon.icon = _make_image(percent, paused)
+        except Exception:
+            logger.debug("Tray progress update failed", exc_info=True)
 
     def is_running(self) -> bool:
         return bool(self._thread and self._thread.is_alive())

@@ -839,16 +839,13 @@ def cut_segments(
     if not info["has_audio"]:
         graph = graph.replace("[vout]", "[vout]")
     args: List[object] = ["-i", source, "-filter_complex", graph, "-map", "[vout]"]
-    if info["has_audio"]:
-        args += ["-map", "[vout]", "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-c:a", "aac", "-b:a", "192k"]
-    else:
-        args += ["-c:v", "libx264", "-crf", "20", "-preset", "medium"]
-    args.append(target)
-    # concat with one output label for both streams needs only one [vout] map.
     if info["has_video"] and info["has_audio"]:
-        args = ["-i", source, "-filter_complex", graph, "-map", "[vout]",
-                "-c:v", "libx264", "-crf", "20", "-preset", "medium",
-                "-c:a", "aac", "-b:a", "192k", target]
+        args += ["-c:v", "libx264", "-crf", "20", "-preset", "medium", "-c:a", "aac", "-b:a", "192k"]
+    elif info["has_video"]:
+        args += ["-c:v", "libx264", "-crf", "20", "-preset", "medium"]
+    elif info["has_audio"]:
+        args += ["-vn", "-c:a", "aac", "-b:a", "192k"]
+    args.append(target)
     run_ffmpeg(args, ffmpeg_location)
     return target
 

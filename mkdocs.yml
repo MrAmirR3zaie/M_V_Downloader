@@ -8,6 +8,7 @@ nav:
   - Quick start: quickstart.md
   - CLI reference: cli.md
   - Desktop window: gui.md
+  - Dashboard and 3.0 features: phase2.md
   - Library and async API: library.md
   - REST API: rest-api.md
   - Configuration: configuration.md

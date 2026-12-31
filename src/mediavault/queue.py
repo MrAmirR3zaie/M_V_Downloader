@@ -31,14 +31,17 @@ def default_queue_path() -> Path:
 class DownloadQueue:
     """Store download jobs in a JSON file so they can be resumed later."""
 
-    def __init__(self, path: Optional[Union[str, os.PathLike[str]]] = None):
+    def __init__(self, path: Optional[Union[str, os.PathLike[str]]] = None, *, db: Any = None):
         self.path = Path(path).expanduser() if path else default_queue_path()
+        self.db = db
         self._lock = threading.Lock()
         self._items: List[Dict[str, Any]] = []
         self.load()
 
     # ----------------------------------------------------------------- storage
     def load(self) -> List[Dict[str, Any]]:
+        if self.db is not None:
+            return self._load_db()
         with self._lock:
             self._items = []
             if self.path.is_file():
@@ -56,7 +59,60 @@ class DownloadQueue:
                     item["status"] = PENDING
             return [dict(item) for item in self._items]
 
+    def _load_db(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self.db.query("SELECT * FROM download_queue ORDER BY added_at, id")
+            self._items = []
+            for row in rows:
+                try:
+                    kwargs = json.loads(row.get("kwargs") or "{}")
+                except (TypeError, ValueError):
+                    kwargs = {}
+                item = {
+                    "id": row["id"],
+                    "url": row["url"],
+                    "media_type": row.get("media_type") or "video",
+                    "kwargs": kwargs,
+                    "priority": int(row.get("priority") or 0),
+                    "scheduled_for": row.get("scheduled_for"),
+                    "status": row.get("status") or PENDING,
+                    "attempts": int(row.get("attempts") or 0),
+                    "path": row.get("path"),
+                    "error": row.get("error"),
+                    "added_at": row.get("added_at"),
+                    "finished_at": row.get("finished_at"),
+                }
+                if item["status"] == RUNNING:
+                    item["status"] = PENDING
+                self._items.append(item)
+            return [dict(item) for item in self._items]
+
+    def _save_db(self) -> None:
+        with self._lock:
+            items = [dict(item) for item in self._items]
+        with self.db.transaction() as conn:
+            conn.execute("DELETE FROM download_queue")
+            for item in items:
+                conn.execute(
+                    "INSERT INTO download_queue(id, url, media_type, kwargs, priority, scheduled_for, "
+                    "status, attempts, path, error, added_at, finished_at, owner_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        str(item.get("id")), str(item.get("url")),
+                        str(item.get("media_type") or "video"),
+                        json.dumps(item.get("kwargs") or {}, ensure_ascii=False),
+                        int(item.get("priority") or 0), item.get("scheduled_for"),
+                        str(item.get("status") or PENDING), int(item.get("attempts") or 0),
+                        item.get("path"), item.get("error"),
+                        str(item.get("added_at") or time.strftime("%Y-%m-%d %H:%M:%S")),
+                        item.get("finished_at"), item.get("owner_id"),
+                    ),
+                )
+
     def save(self) -> None:
+        if self.db is not None:
+            self._save_db()
+            return
         with self._lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(self.path.suffix + ".tmp")
@@ -196,6 +252,100 @@ class DownloadQueue:
         if count:
             self.save()
         return count
+
+    def _claim_next(self, limit_ids: Optional[set] = None) -> Optional[Dict[str, Any]]:
+        """Mark and return the next due job as running (thread-safe)."""
+        with self._lock:
+            current = time.strftime("%Y-%m-%d %H:%M:%S")
+            due: List[Dict[str, Any]] = []
+            for item in self._items:
+                if item.get("status") != PENDING:
+                    continue
+                when = item.get("scheduled_for")
+                if when and str(when) > current:
+                    continue
+                if limit_ids is not None and item.get("id") not in limit_ids:
+                    continue
+                due.append(item)
+            due.sort(
+                key=lambda item: (
+                    0 if item.get("scheduled_for") else 1,
+                    item.get("scheduled_for") or "",
+                    -int(item.get("priority") or 0),
+                    item.get("added_at") or "",
+                )
+            )
+            if not due:
+                return None
+            job = due[0]
+            job["status"] = RUNNING
+            job["attempts"] = int(job.get("attempts") or 0) + 1
+            claimed = dict(job)
+        self.save()
+        return claimed
+
+    def _finish(self, job_id: str, result: DownloadResult) -> None:
+        with self._lock:
+            for stored in self._items:
+                if stored.get("id") == job_id:
+                    stored["status"] = DONE if result.ok else FAILED
+                    stored["path"] = str(result.path) if result.path else None
+                    stored["error"] = result.error
+                    stored["finished_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        self.save()
+
+    def run_parallel(
+        self,
+        downloader_factory: Callable[[], Any],
+        limit: Optional[int] = None,
+        concurrency: int = 2,
+        retry_failed: bool = False,
+    ) -> List[DownloadResult]:
+        """Run due jobs with several workers.  Each job needs its own downloader."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        if retry_failed:
+            self.retry_failed()
+        worker_count = max(1, int(concurrency or 1))
+        max_jobs = len(self.ordered_pending()) if limit is None else max(0, int(limit))
+        if max_jobs == 0:
+            return []
+        results: List[DownloadResult] = []
+        results_lock = threading.Lock()
+
+        def worker() -> None:
+            nonlocal max_jobs
+            while True:
+                with results_lock:
+                    if max_jobs <= 0:
+                        return
+                    job = self._claim_next()
+                    if job is None:
+                        return
+                    max_jobs -= 1
+                try:
+                    downloader = downloader_factory()
+                    result = downloader.download(
+                        job["url"],
+                        media_type=MediaType(job.get("media_type", "video")),
+                        **dict(job.get("kwargs") or {}),
+                    )
+                except Exception as exc:
+                    result = DownloadResult(
+                        url=job["url"],
+                        ok=False,
+                        error=str(exc),
+                        media_type=MediaType(job.get("media_type", "video")),
+                    )
+                self._finish(job["id"], result)
+                with results_lock:
+                    results.append(result)
+
+        with ThreadPoolExecutor(max_workers=worker_count) as pool:
+            futures = [pool.submit(worker) for _ in range(worker_count)]
+            for future in futures:
+                future.result()
+        return results
 
     def run(
         self,

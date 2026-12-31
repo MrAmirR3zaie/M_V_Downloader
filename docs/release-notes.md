@@ -1,5 +1,62 @@
 # Release notes
 
+## 3.0.0
+
+### New features
+
+- **SQLite database**: `Database` and `open_database` with tables for queue, history, sync,
+  library, users, tokens, devices, audit, analytics, conversions, workers, jobs, settings
+  and schedule; JSON migration with backup; backup/restore; integrity checks; `db` CLI.
+- **Media library**: `MediaLibrary` scan with ffprobe metadata, source detection, hashes,
+  duplicate detection, search/filter/sort, rename, delete, cover images and stats.
+- **Web dashboard**: new tab UI at `/` with live WebSocket progress, queue, library,
+  analytics, conversions, backups, scheduler, users, devices, API keys, plugins, audit and
+  settings; expanded REST endpoints and OpenAPI document.
+- **Multi-user auth**: PBKDF2-SHA256 passwords, roles (`admin`, `editor`, `viewer`), hashed
+  session and API tokens, device pairing codes and device tokens, audit log, login/logout
+  and user management endpoints; legacy API key and no-user local mode stay compatible.
+- **SSRF guard**: private, loopback and metadata URLs are blocked for remote/device requests.
+- **Time-window scheduler**: day lists and ranges, overnight windows, IANA time zones,
+  next-start calculation, check/run/daemon CLI and server endpoint; scheduler integrated
+  into `serve --scheduler`.
+- **Queue upgrades**: SQLite-backed queue, priorities, retries, leases, parallel workers
+  (`run_parallel`) and job claiming; legacy JSON queue remains the default.
+- **Direct downloads**: HTTP Range resume, parallel parts, speed limit, retries, checksum
+  verification, network monitor and recovery of partial files (`direct` command).
+- **Torrents (optional)**: `TorrentEngine` with `libtorrent`, magnet/torrent files, file
+  selection, limits, pause/resume, seeding off by default, 16 KB/s upload cap.
+- **Media tools**: scene detection and splitting, silence analysis, smart compression
+  profiles (`podcast`, `lecture`, `voice`, `music-safe`, `trailer`), smart thumbnail/cover
+  selection with text, delogo to a new file, conversion queue with platform presets
+  (`youtube_1080`, `instagram_reels`, `telegram_small` and more), persistent jobs.
+- **Extractors**: registry for YouTube, Instagram, TikTok, Twitter/X, generic yt-dlp sites
+  and metadata-only Spotify (oEmbed/Web API; no DRM circumvention).
+- **Plugins**: plugin types, trust rules for default folders, API version checks, enable/
+  disable, description and entry-point loading.
+- **Distributed workers**: worker registration, worker tokens, server queue, lease claim,
+  result reporting, `workers` and `worker` CLI and API.
+- **OAuth**: Google Drive and Dropbox authorization code with PKCE and local callback;
+  encrypted token storage when `cryptography` is installed; cloud provider bridge.
+- **Analytics**: download totals, bytes, formats, sources, quality and daily/weekly/monthly
+  reports, errors, conversions, disk usage; CSV and JSON export; server endpoints.
+- **Backups**: verified ZIP backups (manifest + SHA-256) of database and config, restore
+  with verification, retention pruning, scheduled backups.
+- **Desktop window**: light/dark/system themes, font size and Persian font fallback;
+  Library tab; ffplay-based Player tab with pause, stop, fullscreen, seek, speed, volume
+  and subtitles; tray progress icon and tooltip with open-downloads-folder action.
+- **CLI**: new `db`, `users`, `library`, `direct`, `schedule`, `media`, `conversions`,
+  `analytics`, `dbbackup`, `worker`, `workers`, `oauth`, `torrent`, `extractors` commands
+  and `serve --db/--no-db/--scheduler`.
+- **Tests**: new tests for every module (`test_v300.py`), GUI/player helpers
+  (`test_gui_helpers.py`) and real ffmpeg media tools (`test_media_ffmpeg.py`).
+
+### Notes
+
+- Optional extras: `torrent` (`libtorrent`). OAuth needs your own client IDs. Playback
+  needs `ffplay` from ffmpeg.
+- Torrent and real-provider OAuth flows were not exercised in automated tests; GUI changes
+  were compiled and unit-tested but not viewed on a desktop.
+
 ## 2.4.0
 
 ### New features

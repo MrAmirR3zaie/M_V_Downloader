@@ -90,6 +90,24 @@ def launch_gui(config_path: Optional[str] = None) -> int:
     except Exception:
         style = None
 
+    try:
+        from .gui_ext import apply_theme
+
+        apply_theme(
+            root, style, theme=config.get("theme"),
+            font_size=config.get("font_size"), font_family=config.get("font_family"),
+        )
+    except Exception:
+        pass
+
+    def tray_progress(percent: float, speed: str = "", paused: bool = False) -> None:
+        app = tray_state.get("app")
+        if app is not None:
+            try:
+                app.set_progress(percent, speed=speed or None, paused=paused)
+            except Exception:
+                pass
+
     state: Dict[str, Any] = {"downloader": None, "queue_runner": False}
 
     notebook = ttk.Notebook(root)
@@ -224,6 +242,8 @@ def launch_gui(config_path: Optional[str] = None) -> int:
                             data["status"],
                         ),
                     )
+                if not state.get("paused"):
+                    tray_progress(float(data.get("percent") or 0.0), str(data.get("speed") or ""))
 
             root.after(0, update)
 
@@ -275,18 +295,22 @@ def launch_gui(config_path: Optional[str] = None) -> int:
             finally:
                 state["downloader"] = None
 
+        state["paused"] = False
         threading.Thread(target=worker, daemon=True, name="mediavault-gui-download").start()
 
     def pause_download() -> None:
         dl = current_downloader()
         if dl:
             dl.pause()
+            state["paused"] = True
+            tray_progress(0.0, paused=True)
             log(tr(lang, "paused"))
 
     def resume_download() -> None:
         dl = current_downloader()
         if dl:
             dl.resume()
+            state["paused"] = False
             log(tr(lang, "resumed"))
 
     def cancel_download() -> None:
@@ -294,6 +318,7 @@ def launch_gui(config_path: Optional[str] = None) -> int:
         if dl:
             dl.cancel()
         state["queue_runner"] = False
+        state["paused"] = False
         log(tr(lang, "cancelled"))
 
     ttk.Button(actions, text=tr(lang, "download"), style="Accent.TButton", command=start).pack(side="left")
@@ -497,6 +522,8 @@ def launch_gui(config_path: Optional[str] = None) -> int:
         ("retries", "Retries", None),
         ("socket_timeout", "Timeout (seconds)", None),
         ("language", "Language", LANGUAGES),
+        ("theme", "Theme", ("system", "light", "dark")),
+        ("font_size", "Font size", None),
     ]
     for row, (key, label, choices) in enumerate(setting_fields):
         ttk.Label(settings_tab, text=label).grid(row=row, column=0, sticky=anchor, padx=(0, 8), pady=4)
@@ -550,6 +577,15 @@ def launch_gui(config_path: Optional[str] = None) -> int:
             if key in updates and updates[key] is None:
                 updates.pop(key)
         config.update(updates)
+        try:
+            from .gui_ext import apply_theme
+
+            apply_theme(
+                root, style, theme=config.get("theme"),
+                font_size=config.get("font_size"), font_family=config.get("font_family"),
+            )
+        except Exception:
+            pass
         if "output_dir" in updates and updates["output_dir"]:
             out_var.set(str(updates["output_dir"]))
         if "video_format" in updates:
@@ -566,6 +602,20 @@ def launch_gui(config_path: Optional[str] = None) -> int:
         row=len(setting_fields) + 10, column=0, sticky=anchor, pady=12
     )
 
+    # ---------------------------------------------------------- player & library
+    player_ctrl: Dict[str, Any] = {}
+    try:
+        from .gui_ext import make_library_tab, make_player_tab
+
+        player_ctrl = make_player_tab(notebook, root, config, lang)
+        make_library_tab(
+            notebook, root, config, lang,
+            on_play=lambda path: player_ctrl["play_file"](path) if player_ctrl else None,
+            log=log,
+        )
+    except Exception as exc:
+        log(f"Extra tabs failed: {exc}")
+
     # --------------------------------------------------------------- tray/window
     tray_state: Dict[str, Any] = {"app": None}
 
@@ -581,6 +631,11 @@ def launch_gui(config_path: Optional[str] = None) -> int:
                 on_resume=resume_download,
                 on_cancel=cancel_download,
                 on_quit=lambda: root.after(0, root.destroy),
+                on_open_folder=lambda: __import__("subprocess").Popen(
+                    ["open", str(config.get("output_dir") or ".")]
+                    if __import__("sys").platform == "darwin"
+                    else (["explorer", str(config.get("output_dir") or ".")] if __import__("sys").platform == "win32" else ["xdg-open", str(config.get("output_dir") or ".")])
+                ),
             ).start()
         except Exception as exc:
             log(str(exc))

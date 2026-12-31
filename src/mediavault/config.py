@@ -55,6 +55,17 @@ DEFAULTS: Dict[str, Any] = {
     "backup_user": None,
     "backup_remote_dir": "",
     "minimize_to_tray": False,
+    "theme": "system",
+    "font_size": 10,
+    "font_family": None,
+    "schedule_enabled": False,
+    "schedule_windows": [],
+    "schedule_timezone": None,
+    "queue_concurrency": 1,
+    "backup_retention": 7,
+    "backup_frequency": "daily",
+    "allow_registration": False,
+    "library_dir": None,
 }
 
 # Keys that must not be exported or written to logs in clear text.

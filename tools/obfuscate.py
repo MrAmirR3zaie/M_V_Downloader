@@ -82,6 +82,22 @@ DEFAULT_MODULES = (
     "tray.py",
     "webhook.py",
     "gui.py",
+    "gui_ext.py",
+    "player.py",
+    "db.py",
+    "auth.py",
+    "library.py",
+    "scheduler.py",
+    "direct.py",
+    "mediapro.py",
+    "extractors.py",
+    "workers.py",
+    "oauth.py",
+    "analytics.py",
+    "backup.py",
+    "torrent.py",
+    "webui.py",
+    "cli_ext.py",
 )
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", ".DS_Store", "*.egg-info")
 

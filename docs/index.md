@@ -33,6 +33,18 @@ mediavault gui
 mediavault serve --host 127.0.0.1 --port 8765
 ```
 
+## New in 3.0.0
+
+- SQLite database, media library and `db`/`library` commands
+- Web dashboard with live WebSocket progress and expanded REST API
+- Multi-user auth, roles, device pairing, audit log and SSRF guard
+- Time-window scheduler, parallel queue, direct downloads and optional torrents
+- Media tools (scenes, smart compress, delogo, covers, conversion queue)
+- More extractors, plugins, distributed workers, OAuth, analytics and verified backups
+- Desktop themes, Library tab, ffplay Player tab and tray progress
+
+See [Dashboard and 3.0 features](phase2.md) for commands and examples.
+
 ## New in 2.4.0
 
 - Desktop window with live progress, queue, history, settings, optional drag and drop and

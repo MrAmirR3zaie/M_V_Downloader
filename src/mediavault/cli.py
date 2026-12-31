@@ -412,6 +412,9 @@ def build_parser() -> argparse.ArgumentParser:
     server.add_argument("--port", type=int, default=8765, help="Port (default: 8765).")
     server.add_argument("--api-key", help="Require this API key (or set MVD_API_KEY).")
     server.add_argument("--api-rate-limit", type=int, default=0, help="Requests per minute per address (0 = off).")
+    server.add_argument("--db", help="SQLite database path (default: app data folder).")
+    server.add_argument("--no-db", action="store_true", help="Do not use SQLite (legacy JSON files only).")
+    server.add_argument("--scheduler", action="store_true", help="Run the time-window download scheduler.")
     _add_common_options(server)
 
     doctor = sub.add_parser("doctor", help="Show environment and dependency status.")
@@ -419,6 +422,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("menu", help="Start the interactive menu.")
 
     _add_extended_parsers(sub)
+    from .cli_ext import add_phase2_parsers
+
+    add_phase2_parsers(sub)
     return parser
 
 
@@ -1080,15 +1086,28 @@ def _run_command(args: argparse.Namespace) -> int:
     if args.command == "queue":
         return _run_queue(args, config, lang)
     if args.command == "serve":
+        from .db import default_db_path
+
         dl = _make_downloader(args, config)
+        db_path = getattr(args, "db", None)
+        if db_path is None and not getattr(args, "no_db", False):
+            db_path = str(default_db_path())
         serve(
             args.host,
             args.port,
             downloader=dl,
+            config_path=getattr(args, "config_file", None),
             api_key=getattr(args, "api_key", None),
             rate_limit=int(getattr(args, "api_rate_limit", 0) or 0),
+            db_path=db_path,
+            scheduler=bool(getattr(args, "scheduler", False)),
         )
         return 0
+
+    from .cli_ext import PHASE2_COMMANDS, run_phase2
+
+    if args.command in PHASE2_COMMANDS:
+        return run_phase2(args, config, lang)
 
     if args.command in (
         "sync", "rss", "storage", "backup", "encrypt", "decrypt",
