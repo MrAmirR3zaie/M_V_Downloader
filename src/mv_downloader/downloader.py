@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -22,9 +23,19 @@ from typing import (
 )
 
 from .config import Config
-from .exceptions import DownloadError, FFmpegNotFoundError, UnsupportedFormatError
+from .exceptions import (
+    DownloadError,
+    FFmpegNotFoundError,
+    MVDError,
+    UnsupportedFormatError,
+    hint_for_error,
+)
+from .extras import fetch_lyrics, save_lyrics, transcribe_audio, write_transcript
 from .metadata import AUDIO_FORMATS, write_metadata
 from .models import DownloadResult, MediaType
+from .notify import notify as send_notify
+from .plugins import PluginManager
+from .subtitles import translate_srt_file
 from .utils import (
     check_ffmpeg,
     ensure_dir,
@@ -46,6 +57,49 @@ IMAGE_FORMATS = {"jpg", "jpeg", "png", "webp"}
 SCHEDULE_TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 DEFAULT_SPONSORBLOCK = ("sponsor", "selfpromo", "interaction", "intro", "outro")
 DEFAULT_FILENAME_TEMPLATE = "%(title)s.%(ext)s"
+
+
+def _as_list(value: Optional[Union[str, Sequence[str]]]) -> List[str]:
+    """Normalize a comma separated string or a sequence into a list of strings."""
+    if not value:
+        return []
+    items: Iterable[Any] = value.split(",") if isinstance(value, str) else value
+    result: List[str] = []
+    for item in items:
+        text = str(item).strip()
+        if text and text not in result:
+            result.append(text)
+    return result
+
+
+def _build_match_filter(
+    title_filter: Optional[str],
+    min_duration: Optional[float],
+    max_duration: Optional[float],
+) -> Optional[Callable[..., Optional[str]]]:
+    """Build a yt-dlp match_filter for playlist entries."""
+    if not title_filter and min_duration is None and max_duration is None:
+        return None
+    pattern = re.compile(title_filter, re.IGNORECASE) if title_filter else None
+
+    def match(info_dict: Dict[str, Any], *args: Any, **kwargs: Any) -> Optional[str]:
+        title = str(info_dict.get("title") or "")
+        if pattern and not pattern.search(title):
+            return f"title does not match {title_filter!r}"
+        duration = info_dict.get("duration")
+        if duration is not None:
+            try:
+                seconds = float(duration)
+            except (TypeError, ValueError):
+                seconds = None
+            if seconds is not None:
+                if min_duration is not None and seconds < float(min_duration):
+                    return "duration is too short"
+                if max_duration is not None and seconds > float(max_duration):
+                    return "duration is too long"
+        return None
+
+    return match
 
 
 class MVDownloader:
@@ -77,6 +131,13 @@ class MVDownloader:
         restrict_filenames: bool = False,
         socket_timeout: Optional[float] = None,
         filename_template: Optional[str] = None,
+        proxies: Optional[Union[str, Sequence[str]]] = None,
+        user_agents: Optional[Union[str, Sequence[str]]] = None,
+        max_filesize: Optional[int] = None,
+        dry_run: bool = False,
+        resume: bool = True,
+        notify: Optional[Mapping[str, Any]] = None,
+        plugins: Optional[Any] = None,
     ):
         if retries < 1:
             raise ValueError("retries must be at least 1")
@@ -98,6 +159,22 @@ class MVDownloader:
         self.restrict_filenames = restrict_filenames
         self.socket_timeout = socket_timeout
         self.filename_template = filename_template
+        self.proxies = _as_list(proxies)
+        self.user_agents = _as_list(user_agents)
+        self.max_filesize = int(max_filesize) if max_filesize else None
+        self.dry_run = bool(dry_run)
+        self.resume = bool(resume)
+        self.notify = dict(notify) if notify else None
+        self._rotate_lock = threading.Lock()
+        self._proxy_index = 0
+        self._ua_index = 0
+        if isinstance(plugins, PluginManager):
+            self.plugins = plugins
+        elif plugins is not None:
+            self.plugins = PluginManager(dirs=[], plugins=list(plugins), load_entry_points=False)
+        else:
+            self.plugins = PluginManager(load_entry_points=True)
+        self.plugins.register(self)
         self._cancel = threading.Event()
 
     # ------------------------------------------------------------------ helpers
@@ -118,11 +195,33 @@ class MVDownloader:
         }
         if cfg.get("socket_timeout"):
             params["socket_timeout"] = cfg.get("socket_timeout")
+        if cfg.get("proxies"):
+            params["proxies"] = cfg.get("proxies")
+        if cfg.get("user_agents"):
+            params["user_agents"] = cfg.get("user_agents")
+        if cfg.get("max_filesize"):
+            params["max_filesize"] = cfg.get("max_filesize")
+        notify_cfg: Dict[str, Any] = {}
+        if cfg.get("notify_system"):
+            notify_cfg["system"] = True
+        if cfg.get("telegram_token") and cfg.get("telegram_chat_id"):
+            notify_cfg["telegram_token"] = cfg.get("telegram_token")
+            notify_cfg["telegram_chat_id"] = cfg.get("telegram_chat_id")
+        if notify_cfg:
+            params["notify"] = notify_cfg
         params.update(overrides)
         return cls(**params)
 
     def _template(self, outtmpl: Optional[str]) -> str:
         return outtmpl or self.filename_template or DEFAULT_FILENAME_TEMPLATE
+
+    def _rotate(self, values: Sequence[str], attr: str) -> Optional[str]:
+        if not values:
+            return None
+        with self._rotate_lock:
+            index = getattr(self, attr)
+            setattr(self, attr, index + 1)
+        return values[index % len(values)]
 
     def _base_opts(self, output_dir: Optional[Union[str, Path]], outtmpl_name: str) -> Dict[str, Any]:
         directory = ensure_dir(output_dir if output_dir is not None else self.output_dir)
@@ -136,8 +235,11 @@ class MVDownloader:
             "fragment_retries": self.retries,
             "socket_timeout": self.socket_timeout or 30,
             "ignoreerrors": False,
+            "continuedl": self.resume,
         }
-        if self.proxy:
+        if self.proxies:
+            opts["proxy"] = self._rotate(self.proxies, "_proxy_index")
+        elif self.proxy:
             opts["proxy"] = self.proxy
         if self.cookies_from_browser:
             opts["cookiesfrombrowser"] = (self.cookies_from_browser,)
@@ -149,10 +251,15 @@ class MVDownloader:
             opts["concurrent_fragment_downloads"] = self.concurrent_fragments
         if self.ffmpeg_location:
             opts["ffmpeg_location"] = self.ffmpeg_location
-        if self.headers or self.user_agent:
+        if self.max_filesize:
+            opts["max_filesize"] = self.max_filesize
+        if self.dry_run:
+            opts["simulate"] = True
+        active_agent = self._rotate(self.user_agents, "_ua_index") or self.user_agent
+        if self.headers or active_agent:
             headers = dict(self.headers)
-            if self.user_agent:
-                headers.setdefault("User-Agent", self.user_agent)
+            if active_agent:
+                headers.setdefault("User-Agent", active_agent)
             opts["http_headers"] = headers
         if self.download_archive:
             opts["download_archive"] = self.download_archive
@@ -285,15 +392,33 @@ class MVDownloader:
     ) -> DownloadResult:
         try:
             self._validate_url(url)
+            self.plugins.run_hook("before_download", self, url, media_type)
             opts = opts_factory(output_dir)
             info = self._extract(url, opts)
         except Exception as exc:
-            result = DownloadResult(url=url, ok=False, error=str(exc), media_type=media_type)
+            result = DownloadResult(
+                url=url,
+                ok=False,
+                error=str(exc),
+                media_type=media_type,
+                hint=hint_for_error(str(exc)),
+            )
             self._append_history(result)
+            self.plugins.run_hook("on_error", self, result)
+            self._notify(result)
+            return result
+
+        title = info.get("title")
+        if self.dry_run or opts.get("simulate"):
+            result = DownloadResult(
+                url=url, ok=True, title=title, media_type=media_type, info=info
+            )
+            self._append_history(result)
+            self.plugins.run_hook("after_download", self, result)
+            self._notify(result)
             return result
 
         path = self._resolve_path(info)
-        title = info.get("title")
         if metadata and path is not None:
             cover = None
             thumb_path = info.get("thumbnail")
@@ -311,11 +436,35 @@ class MVDownloader:
                 info=info,
             )
             self._append_history(result)
+            self.plugins.run_hook("on_error", self, result)
+            self._notify(result)
             return result
         result = DownloadResult(
             url=url, ok=True, path=path, title=title, media_type=media_type, info=info
         )
         self._append_history(result)
+        self.plugins.run_hook("after_download", self, result)
+        self._notify(result)
+        return result
+
+    def _notify(self, result: DownloadResult) -> None:
+        if not self.notify:
+            return
+        if self.notify.get("only_failures") and result.ok:
+            return
+        if result.ok:
+            message = f"Done: {result.path or result.title or result.url}"
+        else:
+            message = f"Failed: {result.url} - {result.error}"
+        try:
+            send_notify("MV Downloader", message, self.notify)
+        except Exception:  # notification must never break a download
+            logger.debug("Notification failed", exc_info=True)
+
+    def _finish_extra(self, result: DownloadResult) -> DownloadResult:
+        self._append_history(result)
+        self.plugins.run_hook("after_download", self, result)
+        self._notify(result)
         return result
 
     def _audio_opts_factory(
@@ -458,6 +607,8 @@ class MVDownloader:
             MediaType.CLIP: self.clip,
             MediaType.CHAPTERS: self.chapters,
             MediaType.THUMBNAIL: self.thumbnail,
+            MediaType.LIVE: self.live,
+            MediaType.GIF: self.gif,
         }
         return dispatch[media_type](url, **kwargs)
 
@@ -765,9 +916,17 @@ class MVDownloader:
         output_dir: Optional[Union[str, Path]] = None,
         metadata: bool = True,
         outtmpl: Optional[str] = None,
+        items: Optional[str] = None,
+        title_filter: Optional[str] = None,
+        min_duration: Optional[float] = None,
+        max_duration: Optional[float] = None,
         **extra: Any,
     ) -> DownloadResult:
-        """Download all tracks of a playlist."""
+        """Download all tracks of a playlist.
+
+        *items* is a yt-dlp playlist range such as ``"1:5"`` or ``"1,3,7"``.
+        *title_filter* keeps only titles that match a regular expression.
+        """
         fmt_norm = fmt.lower().lstrip(".")
         if fmt_norm not in AUDIO_FORMATS:
             return DownloadResult(
@@ -776,14 +935,368 @@ class MVDownloader:
                 error=f"Unsupported audio format {fmt!r}. Use one of {sorted(AUDIO_FORMATS)}.",
                 media_type=MediaType.PLAYLIST,
             )
+        extra_opts: Dict[str, Any] = dict(extra)
+        if items:
+            extra_opts["playlist_items"] = str(items)
+        match = _build_match_filter(title_filter, min_duration, max_duration)
+        if match is not None:
+            extra_opts["match_filter"] = match
         factory = self._audio_opts_factory(
             fmt_norm,
             str(quality),
             outtmpl=self._template(outtmpl) if outtmpl else "%(playlist_index)s - %(title)s.%(ext)s",
-            extra=extra,
+            extra=extra_opts,
         )
         return self._download_media(
             url, MediaType.PLAYLIST, factory, output_dir=output_dir, metadata=metadata
+        )
+
+    def channel(
+        self,
+        url: str,
+        media_type: Union[str, MediaType] = MediaType.VIDEO,
+        items: Optional[str] = None,
+        title_filter: Optional[str] = None,
+        min_duration: Optional[float] = None,
+        max_duration: Optional[float] = None,
+        output_dir: Optional[Union[str, Path]] = None,
+        **kwargs: Any,
+    ) -> DownloadResult:
+        """Download videos of a channel with an optional range and filters."""
+        mt = MediaType(media_type)
+        if mt in (MediaType.MUSIC, MediaType.AUDIO, MediaType.PLAYLIST):
+            fmt = kwargs.pop("fmt", "mp3")
+            quality = kwargs.pop("quality", "320")
+            metadata = kwargs.pop("metadata", True)
+            outtmpl = kwargs.pop("outtmpl", None)
+            return self.playlist(
+                url,
+                fmt=fmt,
+                quality=quality,
+                output_dir=output_dir,
+                metadata=metadata,
+                outtmpl=outtmpl,
+                items=items,
+                title_filter=title_filter,
+                min_duration=min_duration,
+                max_duration=max_duration,
+                **kwargs,
+            )
+        quality = kwargs.pop("quality", "best")
+        fmt = kwargs.pop("fmt", "mp4")
+        outtmpl = kwargs.pop("outtmpl", None)
+        extra_opts: Dict[str, Any] = dict(kwargs)
+        if items:
+            extra_opts["playlist_items"] = str(items)
+        match = _build_match_filter(title_filter, min_duration, max_duration)
+        if match is not None:
+            extra_opts["match_filter"] = match
+        try:
+            factory = self._video_opts_factory(
+                quality,
+                fmt,
+                outtmpl=self._template(outtmpl),
+                extra=extra_opts,
+            )
+        except ValueError as exc:
+            return DownloadResult(url=url, ok=False, error=str(exc), media_type=MediaType.VIDEO)
+        return self._download_media(url, MediaType.VIDEO, factory, output_dir=output_dir)
+
+    def live(
+        self,
+        url: str,
+        duration: Optional[int] = None,
+        output_dir: Optional[Union[str, Path]] = None,
+        **extra: Any,
+    ) -> DownloadResult:
+        """Record a live stream from the start (optionally only *duration* seconds)."""
+        if duration is not None and int(duration) <= 0:
+            return DownloadResult(
+                url=url,
+                ok=False,
+                error="duration must be a positive number of seconds",
+                media_type=MediaType.LIVE,
+            )
+
+        def factory(output_dir_arg: Optional[Union[str, Path]]) -> Dict[str, Any]:
+            opts = self._base_opts(output_dir_arg, "%(title)s_live.%(ext)s")
+            opts.update(
+                {
+                    "format": "bestvideo+bestaudio/best",
+                    "live_from_start": True,
+                }
+            )
+            if duration is not None:
+                self._require_ffmpeg()
+                opts["download_ranges"] = _range_factory(0, int(duration))
+                opts["force_keyframes_at_cuts"] = True
+            opts.update(extra)
+            return opts
+
+        return self._download_media(url, MediaType.LIVE, factory, output_dir=output_dir)
+
+    def gif(
+        self,
+        url: str,
+        start: Union[str, int, float] = "0",
+        duration: float = 5,
+        width: int = 480,
+        fps: int = 12,
+        output_dir: Optional[Union[str, Path]] = None,
+        **extra: Any,
+    ) -> DownloadResult:
+        """Download a part of a video and turn it into an animated GIF."""
+        from . import ffmpeg_tools
+
+        try:
+            start_s = parse_time(start)
+            if float(duration) <= 0:
+                raise ValueError("duration must be positive")
+            if int(width) <= 0 or int(fps) <= 0:
+                raise ValueError("width and fps must be positive")
+        except ValueError as exc:
+            return DownloadResult(url=url, ok=False, error=str(exc), media_type=MediaType.GIF)
+
+        directory = ensure_dir(output_dir if output_dir is not None else self.output_dir)
+        clip_result = self.clip(
+            url,
+            start=start_s,
+            end=start_s + float(duration),
+            fmt="mp4",
+            output_dir=directory,
+            outtmpl="%(title)s__gifsrc.%(ext)s",
+            **extra,
+        )
+        if not clip_result.ok:
+            return DownloadResult(
+                url=url,
+                ok=False,
+                title=clip_result.title,
+                error=clip_result.error,
+                hint=clip_result.hint,
+                media_type=MediaType.GIF,
+            )
+        if clip_result.path is None:
+            # Dry run: the clip was checked but nothing was written.
+            return DownloadResult(
+                url=url,
+                ok=True,
+                title=clip_result.title,
+                info=clip_result.info,
+                hint="dry run",
+                media_type=MediaType.GIF,
+            )
+        source = Path(clip_result.path)
+        target = source.with_name(source.stem.replace("__gifsrc", "") + ".gif")
+        try:
+            gif_path = ffmpeg_tools.make_gif(
+                source,
+                target,
+                start=0.0,
+                duration=float(duration),
+                width=int(width),
+                fps=int(fps),
+                ffmpeg_location=self.ffmpeg_location,
+            )
+        except (MVDError, OSError) as exc:
+            return self._finish_extra(
+                DownloadResult(
+                    url=url,
+                    ok=False,
+                    title=clip_result.title,
+                    error=str(exc),
+                    hint=hint_for_error(str(exc)),
+                    media_type=MediaType.GIF,
+                )
+            )
+        finally:
+            try:
+                source.unlink()
+            except OSError:
+                pass
+        result = DownloadResult(
+            url=url,
+            ok=True,
+            path=Path(gif_path).resolve(),
+            title=clip_result.title,
+            media_type=MediaType.GIF,
+            info=clip_result.info,
+        )
+        return self._finish_extra(result)
+
+    def comments(self, url: str, limit: int = 20) -> List[Dict[str, Any]]:
+        """Return the first *limit* comments of a URL (no media download)."""
+        self._validate_url(url)
+        opts = self._base_opts(None, "%(title)s.%(ext)s")
+        opts.update(
+            {
+                "skip_download": True,
+                "getcomments": True,
+                "quiet": True,
+                "no_warnings": True,
+            }
+        )
+        info = self._extract(url, opts)
+        rows: List[Dict[str, Any]] = []
+        for item in info.get("comments") or []:
+            if not isinstance(item, dict):
+                continue
+            rows.append(
+                {
+                    "author": item.get("author") or item.get("author_id"),
+                    "text": item.get("text"),
+                    "like_count": item.get("like_count"),
+                    "timestamp": item.get("timestamp"),
+                    "is_pinned": item.get("is_pinned"),
+                    "parent": item.get("parent"),
+                }
+            )
+            if len(rows) >= max(1, int(limit)):
+                break
+        return rows
+
+    def lyrics(
+        self,
+        url: str,
+        save: bool = True,
+        output_dir: Optional[Union[str, Path]] = None,
+    ) -> Dict[str, Any]:
+        """Find lyrics for a URL on LRCLIB and optionally save a .lrc file."""
+        self._validate_url(url)
+        data = self.info(url)
+        title = data.get("title") or data.get("track") or ""
+        artist = data.get("artist") or data.get("uploader") or data.get("channel")
+        found = fetch_lyrics(title, artist=artist, duration=data.get("duration"))
+        if not found:
+            return {
+                "found": False,
+                "title": title,
+                "artist": artist,
+                "lyrics": None,
+                "synced": False,
+                "path": None,
+            }
+        path: Optional[Path] = None
+        if save:
+            path = save_lyrics(
+                found,
+                output_dir if output_dir is not None else self.output_dir,
+                filename=title or None,
+            )
+        return {
+            "found": True,
+            "title": found.get("title"),
+            "artist": found.get("artist"),
+            "lyrics": found.get("lyrics"),
+            "synced": bool(found.get("synced_lyrics")),
+            "path": str(path) if path else None,
+        }
+
+    def translated_subtitles(
+        self,
+        url: str,
+        target_lang: str,
+        languages: Sequence[str] = ("en",),
+        fmt: str = "srt",
+        src_lang: str = "auto",
+        output_dir: Optional[Union[str, Path]] = None,
+        translator: Optional[Callable[[str, str, str], str]] = None,
+    ) -> DownloadResult:
+        """Download subtitles and translate them into *target_lang*."""
+        if not target_lang or not str(target_lang).strip():
+            return DownloadResult(
+                url=url, ok=False, error="target language is required", media_type=MediaType.SUBTITLES
+            )
+        sub = self.subtitles(url, languages=languages, fmt=fmt, output_dir=output_dir)
+        if not sub.ok or sub.path is None:
+            return DownloadResult(
+                url=url,
+                ok=False,
+                title=sub.title,
+                error=sub.error or "Subtitle download failed.",
+                hint=sub.hint,
+                media_type=MediaType.SUBTITLES,
+            )
+        try:
+            target = translate_srt_file(
+                sub.path,
+                str(target_lang).strip(),
+                source_lang=src_lang,
+                translator=translator,
+            )
+        except (MVDError, ValueError, OSError) as exc:
+            return self._finish_extra(
+                DownloadResult(
+                    url=url,
+                    ok=False,
+                    title=sub.title,
+                    error=str(exc),
+                    hint=hint_for_error(str(exc)),
+                    media_type=MediaType.SUBTITLES,
+                )
+            )
+        return self._finish_extra(
+            DownloadResult(
+                url=url,
+                ok=True,
+                path=target,
+                title=sub.title,
+                media_type=MediaType.SUBTITLES,
+                info=sub.info,
+            )
+        )
+
+    def transcript(
+        self,
+        url: str,
+        model: str = "base",
+        language: Optional[str] = None,
+        output_format: str = "txt",
+        output_dir: Optional[Union[str, Path]] = None,
+    ) -> DownloadResult:
+        """Download the audio of a URL and turn speech into text with Whisper."""
+        if output_format.lower() not in ("txt", "srt"):
+            return DownloadResult(
+                url=url, ok=False, error="output_format must be txt or srt", media_type=MediaType.AUDIO
+            )
+        audio = self.music(url, fmt="mp3", output_dir=output_dir, metadata=False)
+        if not audio.ok or audio.path is None:
+            return DownloadResult(
+                url=url,
+                ok=False,
+                title=audio.title,
+                error=audio.error or "Audio download failed.",
+                hint=audio.hint,
+                media_type=MediaType.AUDIO,
+            )
+        try:
+            text = transcribe_audio(
+                audio.path, model=model, language=language, output_format=output_format
+            )
+            target = write_transcript(text, audio.path, output_format=output_format)
+        except (MVDError, OSError, ValueError) as exc:
+            message = str(exc)
+            return self._finish_extra(
+                DownloadResult(
+                    url=url,
+                    ok=False,
+                    title=audio.title,
+                    error=message,
+                    hint="Install Whisper: pip install faster-whisper"
+                    if "whisper" in message.lower()
+                    else None,
+                    media_type=MediaType.AUDIO,
+                )
+            )
+        return self._finish_extra(
+            DownloadResult(
+                url=url,
+                ok=True,
+                path=target,
+                title=audio.title,
+                media_type=MediaType.AUDIO,
+                info=audio.info,
+            )
         )
 
     def subtitles(

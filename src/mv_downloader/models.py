@@ -20,6 +20,8 @@ class MediaType(str, Enum):
     CLIP = "clip"
     CHAPTERS = "chapters"
     THUMBNAIL = "thumbnail"
+    LIVE = "live"
+    GIF = "gif"
 
 
 @dataclass
@@ -33,6 +35,7 @@ class DownloadResult:
     error: Optional[str] = None
     media_type: Optional[MediaType] = None
     info: Dict[str, Any] = field(default_factory=dict)
+    hint: Optional[str] = None
 
     def __bool__(self) -> bool:
         return self.ok
@@ -44,5 +47,6 @@ class DownloadResult:
             "path": str(self.path) if self.path else None,
             "title": self.title,
             "error": self.error,
+            "hint": self.hint,
             "media_type": self.media_type.value if self.media_type else None,
         }

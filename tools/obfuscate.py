@@ -43,7 +43,24 @@ COPYRIGHT_YEARS = "2024-2026"
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "src" / "mv_downloader"
 DEFAULT_OUT = ROOT / "build" / "obfuscated"
-DEFAULT_MODULES = ("downloader.py", "metadata.py", "utils.py", "config.py", "cli.py", "menu.py")
+DEFAULT_MODULES = (
+    "downloader.py",
+    "metadata.py",
+    "utils.py",
+    "config.py",
+    "cli.py",
+    "menu.py",
+    "queue.py",
+    "progress.py",
+    "plugins.py",
+    "subtitles.py",
+    "extras.py",
+    "notify.py",
+    "updater.py",
+    "ffmpeg_tools.py",
+    "i18n.py",
+    "server.py",
+)
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", ".DS_Store", "*.egg-info")
 
 

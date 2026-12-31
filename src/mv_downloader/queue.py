@@ -1,0 +1,203 @@
+"""Persistent download queue with resume support."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterable, List, Optional, Union
+
+from .config import Config, default_config_path
+from .exceptions import MVDError
+from .models import DownloadResult, MediaType
+
+PENDING = "pending"
+RUNNING = "running"
+DONE = "ok"
+FAILED = "failed"
+
+
+def default_queue_path() -> Path:
+    """Return the default queue file next to the config file."""
+    return default_config_path().parent / "queue.json"
+
+
+class DownloadQueue:
+    """Store download jobs in a JSON file so they can be resumed later."""
+
+    def __init__(self, path: Optional[Union[str, os.PathLike[str]]] = None):
+        self.path = Path(path).expanduser() if path else default_queue_path()
+        self._lock = threading.Lock()
+        self._items: List[Dict[str, Any]] = []
+        self.load()
+
+    # ----------------------------------------------------------------- storage
+    def load(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            self._items = []
+            if self.path.is_file():
+                try:
+                    data = json.loads(self.path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError) as exc:
+                    raise MVDError(f"Cannot read queue file {self.path}: {exc}") from exc
+                if isinstance(data, dict):
+                    data = data.get("items", [])
+                if isinstance(data, list):
+                    self._items = [item for item in data if isinstance(item, dict)]
+            # Jobs left in "running" state from a stopped process go back to pending.
+            for item in self._items:
+                if item.get("status") == RUNNING:
+                    item["status"] = PENDING
+            return [dict(item) for item in self._items]
+
+    def save(self) -> None:
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            payload = {"version": 1, "items": self._items}
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(self.path)
+
+    # -------------------------------------------------------------- operations
+    def add(
+        self,
+        url: str,
+        media_type: Union[str, MediaType] = MediaType.VIDEO,
+        **kwargs: Any,
+    ) -> Dict[str, Any]:
+        """Add one job. Duplicate pending/ok URLs are ignored."""
+        text = str(url).strip()
+        if not text:
+            raise ValueError("URL must not be empty")
+        mt = MediaType(media_type).value
+        with self._lock:
+            for item in self._items:
+                if item.get("url") == text and item.get("media_type") == mt:
+                    return dict(item)
+            item = {
+                "id": uuid.uuid4().hex[:12],
+                "url": text,
+                "media_type": mt,
+                "kwargs": dict(kwargs),
+                "status": PENDING,
+                "attempts": 0,
+                "path": None,
+                "error": None,
+                "added_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            }
+            self._items.append(item)
+        self.save()
+        return dict(item)
+
+    def add_many(
+        self, urls: Iterable[str], media_type: Union[str, MediaType] = MediaType.VIDEO, **kwargs: Any
+    ) -> List[Dict[str, Any]]:
+        return [self.add(url, media_type=media_type, **kwargs) for url in urls]
+
+    def items(self, status: Optional[str] = None) -> List[Dict[str, Any]]:
+        with self._lock:
+            result = [dict(item) for item in self._items]
+        if status:
+            result = [item for item in result if item.get("status") == status]
+        return result
+
+    def pending(self) -> List[Dict[str, Any]]:
+        return self.items(status=PENDING)
+
+    def get(self, item_id: str) -> Optional[Dict[str, Any]]:
+        for item in self.items():
+            if item.get("id") == item_id:
+                return item
+        return None
+
+    def remove(self, item_id: str) -> bool:
+        with self._lock:
+            before = len(self._items)
+            self._items = [item for item in self._items if item.get("id") != item_id]
+            removed = len(self._items) != before
+        if removed:
+            self.save()
+        return removed
+
+    def clear(self, include_pending: bool = False) -> int:
+        """Remove finished jobs. With *include_pending* remove every job."""
+        with self._lock:
+            before = len(self._items)
+            if include_pending:
+                self._items = []
+            else:
+                self._items = [item for item in self._items if item.get("status") == PENDING]
+            removed = before - len(self._items)
+        if removed:
+            self.save()
+        return removed
+
+    def retry_failed(self) -> int:
+        """Move failed jobs back to pending. Return the number of jobs reset."""
+        count = 0
+        with self._lock:
+            for item in self._items:
+                if item.get("status") == FAILED:
+                    item["status"] = PENDING
+                    item["error"] = None
+                    count += 1
+        if count:
+            self.save()
+        return count
+
+    def run(
+        self,
+        downloader: Any,
+        limit: Optional[int] = None,
+        retry_failed: bool = False,
+        stop_on_error: bool = False,
+        on_result: Optional[Callable[[Dict[str, Any], DownloadResult], None]] = None,
+    ) -> List[DownloadResult]:
+        """Run pending jobs (and failed jobs when *retry_failed* is True)."""
+        if retry_failed:
+            self.retry_failed()
+        results: List[DownloadResult] = []
+        jobs = self.pending()
+        if limit is not None and limit >= 0:
+            jobs = jobs[: int(limit)]
+        for job in jobs:
+            job_id = job["id"]
+            with self._lock:
+                for stored in self._items:
+                    if stored.get("id") == job_id:
+                        stored["status"] = RUNNING
+                        stored["attempts"] = int(stored.get("attempts") or 0) + 1
+            self.save()
+            try:
+                result = downloader.download(
+                    job["url"],
+                    media_type=MediaType(job.get("media_type", "video")),
+                    **dict(job.get("kwargs") or {}),
+                )
+            except Exception as exc:  # keep the queue usable after unexpected errors
+                result = DownloadResult(
+                    url=job["url"],
+                    ok=False,
+                    error=str(exc),
+                    media_type=MediaType(job.get("media_type", "video")),
+                )
+            results.append(result)
+            with self._lock:
+                for stored in self._items:
+                    if stored.get("id") == job_id:
+                        stored["status"] = DONE if result.ok else FAILED
+                        stored["path"] = str(result.path) if result.path else None
+                        stored["error"] = result.error
+                        stored["finished_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            self.save()
+            if on_result:
+                on_result(job, result)
+            if stop_on_error and not result.ok:
+                break
+        return results
+
+
+__all__ = ["DownloadQueue", "default_queue_path", "PENDING", "RUNNING", "DONE", "FAILED"]

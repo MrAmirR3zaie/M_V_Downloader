@@ -1,0 +1,9 @@
+site_name: MV Downloader
+site_description: Download music, video, audio and subtitles with yt-dlp.
+site_url: https://github.com/MrAmirR3zaie
+repo_url: https://github.com/MrAmirR3zaie
+nav:
+  - Home: index.md
+  - API: api.md
+theme:
+  name: material

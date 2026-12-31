@@ -6,19 +6,36 @@ import argparse
 import json
 import logging
 import sys
-from typing import Any, List, Optional, Sequence
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
 
 from . import __version__
+from . import ffmpeg_tools
 from .config import Config, DEFAULTS, default_config_path
 from .downloader import MVDownloader
-from .exceptions import MVDError
+from .exceptions import MVDError, hint_for_error
+from .i18n import tr
 from .models import MediaType
-from .utils import check_ffmpeg, find_ffmpeg, format_bytes, parse_headers, parse_languages
+from .plugins import PluginManager
+from .progress import TerminalProgress
+from .queue import DownloadQueue, default_queue_path
+from .server import serve
+from .updater import ensure_ffmpeg, installed_ytdlp_version, update_ytdlp
+from .utils import (
+    check_ffmpeg,
+    find_ffmpeg,
+    format_bytes,
+    parse_headers,
+    parse_languages,
+    parse_time,
+)
 
 
 def _add_common_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("-o", "--output-dir", help="Directory for downloaded files.")
     parser.add_argument("--proxy", help="Proxy URL, e.g. socks5://host:port.")
+    parser.add_argument("--proxies", help="Comma separated proxy list (used in turn).")
+    parser.add_argument("--user-agents", help="Comma separated User-Agent list (used in turn).")
     parser.add_argument("--retries", type=int, help="Number of retries (default: 3).")
     parser.add_argument("--rate-limit", help="Speed limit, e.g. 1M for 1 MB/s.")
     parser.add_argument("--cookies-from-browser", help="Load cookies from a browser.")
@@ -33,6 +50,12 @@ def _add_common_options(parser: argparse.ArgumentParser) -> None:
         help="Extra HTTP header (repeatable).",
     )
     parser.add_argument("--socket-timeout", type=float, help="Network timeout in seconds.")
+    parser.add_argument("--max-filesize", type=int, help="Skip files larger than this many bytes.")
+    parser.add_argument("--dry-run", action="store_true", help="Show what would be downloaded.")
+    parser.add_argument("--no-resume", action="store_true", help="Do not continue partial files.")
+    parser.add_argument("--no-progress", action="store_true", help="Hide the progress bar.")
+    parser.add_argument("--notify-system", action="store_true", help="Desktop notification when done.")
+    parser.add_argument("--telegram", metavar="TOKEN:CHAT_ID", help="Send a Telegram message when done.")
     parser.add_argument("--no-overwrites", action="store_true", help="Never overwrite files.")
     parser.add_argument("--restrict-filenames", action="store_true", help="ASCII file names only.")
     parser.add_argument("--no-playlist", action="store_true", help="Download only one item.")
@@ -43,11 +66,19 @@ def _add_common_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--json", action="store_true", help="Print results as JSON.")
 
 
+def _add_playlist_filters(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--items", help="Playlist range, e.g. 1:5 or 1,3,7.")
+    parser.add_argument("--match-title", help="Only download titles that match this regex.")
+    parser.add_argument("--min-duration", type=float, help="Skip items shorter than this (seconds).")
+    parser.add_argument("--max-duration", type=float, help="Skip items longer than this (seconds).")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mv-downloader",
         description="Download music, video, audio and subtitles with yt-dlp.",
     )
+    parser.add_argument("--lang", choices=["en", "fa"], help="CLI message language.")
     parser.add_argument(
         "--version",
         action="version",
@@ -81,6 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     video.add_argument("-t", "--filename", help="Output file name template.")
     video.add_argument("-j", "--jobs", type=int, default=1, help="Parallel downloads.")
+    _add_playlist_filters(video)
     _add_common_options(video)
 
     playlist = sub.add_parser("playlist", help="Download a playlist.")
@@ -88,7 +120,17 @@ def build_parser() -> argparse.ArgumentParser:
     playlist.add_argument("-f", "--format", help="Audio format (default: mp3).")
     playlist.add_argument("--audio-quality", default=None)
     playlist.add_argument("--no-metadata", action="store_true")
+    _add_playlist_filters(playlist)
     _add_common_options(playlist)
+
+    channel = sub.add_parser("channel", help="Download videos of a channel.")
+    channel.add_argument("url")
+    channel.add_argument("-t", "--type", choices=["video", "music", "audio"], default="video")
+    channel.add_argument("-f", "--format", help="Output format.")
+    channel.add_argument("-r", "--quality", help="Video quality (default: best).")
+    channel.add_argument("--no-metadata", action="store_true")
+    _add_playlist_filters(channel)
+    _add_common_options(channel)
 
     subs = sub.add_parser("subtitles", help="Download subtitles only.")
     subs.add_argument("url")
@@ -96,6 +138,15 @@ def build_parser() -> argparse.ArgumentParser:
     subs.add_argument("-f", "--format", help="Subtitle format (default: srt).")
     subs.add_argument("--no-auto", action="store_true", help="Skip auto-generated subtitles.")
     _add_common_options(subs)
+
+    translate_subs = sub.add_parser("translate-subs", help="Download and translate subtitles.")
+    translate_subs.add_argument("url")
+    translate_subs.add_argument("-l", "--languages", default="en", help="Source subtitle languages.")
+    translate_subs.add_argument("--to", required=True, help="Target language code, e.g. fa.")
+    translate_subs.add_argument("--from", dest="src_lang", default="auto", help="Source language.")
+    translate_subs.add_argument("--sub-format", default="srt", help="Subtitle format (default: srt).")
+    translate_subs.add_argument("--output", help="Output file path.")
+    _add_common_options(translate_subs)
 
     preview = sub.add_parser("preview", help="Download the start of a video.")
     preview.add_argument("url")
@@ -113,6 +164,20 @@ def build_parser() -> argparse.ArgumentParser:
     clip.add_argument("--framerate")
     clip.add_argument("-t", "--filename", help="Output file name template.")
     _add_common_options(clip)
+
+    gif = sub.add_parser("gif", help="Download a part of a video as an animated GIF.")
+    gif.add_argument("url")
+    gif.add_argument("--start", default="0", help="Start time, e.g. 5 or 0:05.")
+    gif.add_argument("-d", "--duration", type=float, default=5, help="Length in seconds.")
+    gif.add_argument("--width", type=int, default=480, help="GIF width in pixels.")
+    gif.add_argument("--fps", type=int, default=12, help="Frames per second.")
+    gif.add_argument("-r", "--quality", default="best")
+    _add_common_options(gif)
+
+    live = sub.add_parser("live", help="Record a live stream from the start.")
+    live.add_argument("url")
+    live.add_argument("-d", "--duration", type=int, help="Stop after this many seconds.")
+    _add_common_options(live)
 
     chapters = sub.add_parser("chapters", help="Split a video by chapters.")
     chapters.add_argument("url")
@@ -136,6 +201,23 @@ def build_parser() -> argparse.ArgumentParser:
     formats.add_argument("url")
     _add_common_options(formats)
 
+    lyrics = sub.add_parser("lyrics", help="Find lyrics for a URL and save a .lrc file.")
+    lyrics.add_argument("url")
+    lyrics.add_argument("--no-save", action="store_true", help="Do not write a file.")
+    _add_common_options(lyrics)
+
+    comments = sub.add_parser("comments", help="Show comments of a URL.")
+    comments.add_argument("url")
+    comments.add_argument("-n", "--limit", type=int, default=20, help="Number of comments.")
+    _add_common_options(comments)
+
+    transcript = sub.add_parser("transcript", help="Turn speech in a URL into text (Whisper).")
+    transcript.add_argument("url")
+    transcript.add_argument("--model", default="base", help="Whisper model size (default: base).")
+    transcript.add_argument("-l", "--language", help="Spoken language, e.g. en or fa.")
+    transcript.add_argument("--format", choices=["txt", "srt"], default="txt")
+    _add_common_options(transcript)
+
     batch = sub.add_parser("batch", help="Download many URLs from a file or arguments.")
     batch.add_argument("urls", nargs="*")
     batch.add_argument("-a", "--batch-file", help="Text file with one URL per line.")
@@ -144,6 +226,52 @@ def build_parser() -> argparse.ArgumentParser:
     batch.add_argument("-r", "--quality", default=None, help="Video quality.")
     batch.add_argument("-j", "--jobs", type=int, default=1, help="Parallel downloads.")
     _add_common_options(batch)
+
+    queue = sub.add_parser("queue", help="Manage the download queue.")
+    queue.add_argument(
+        "action", choices=["add", "list", "run", "clear", "remove", "retry", "path"],
+        nargs="?", default="list",
+    )
+    queue.add_argument("urls", nargs="*", help="URLs for 'queue add'.")
+    queue.add_argument("--file", help="Queue file path (default: from config).")
+    queue.add_argument("-t", "--type", choices=["music", "video", "audio", "playlist"], default="video")
+    queue.add_argument("-f", "--format", help="Output format for 'add'.")
+    queue.add_argument("-r", "--quality", help="Quality for 'add'.")
+    queue.add_argument("--no-metadata", action="store_true")
+    queue.add_argument("-n", "--limit", type=int, help="Run at most N pending jobs.")
+    queue.add_argument("--retry-failed", action="store_true", help="Retry failed jobs in 'run'.")
+    queue.add_argument("--all", action="store_true", help="With 'clear', also remove pending jobs.")
+    queue.add_argument("--id", help="Job id for 'remove'.")
+    _add_common_options(queue)
+
+    edit = sub.add_parser("edit", help="Edit a local media file with ffmpeg.")
+    edit.add_argument(
+        "action",
+        choices=[
+            "speed", "crop", "watermark", "loudnorm", "remove-audio", "extract-audio",
+            "merge-audio", "split-audio", "gif",
+        ],
+    )
+    edit.add_argument("src")
+    edit.add_argument("dst", nargs="?")
+    edit.add_argument("--factor", type=float, default=2.0, help="Speed factor (speed).")
+    edit.add_argument("--width", type=int, default=640, help="Crop/GIF width.")
+    edit.add_argument("--height", type=int, default=360, help="Crop height.")
+    edit.add_argument("--x", default="center", help="Crop x position.")
+    edit.add_argument("--y", default="center", help="Crop y position.")
+    edit.add_argument("--image", help="Watermark image path.")
+    edit.add_argument("--position", default="bottom-right", help="Watermark position.")
+    edit.add_argument("--margin", type=int, default=10, help="Watermark margin.")
+    edit.add_argument("--opacity", type=float, default=1.0, help="Watermark opacity 0-1.")
+    edit.add_argument("--target-lufs", type=float, default=-16.0, help="Loudness target.")
+    edit.add_argument("--audio", help="Audio file path for merge-audio.")
+    edit.add_argument("--no-replace", action="store_true", help="Mix audio instead of replacing.")
+    edit.add_argument("--shortest", action="store_true", help="Stop at the shorter stream.")
+    edit.add_argument("--segment", type=int, default=1800, help="Split length in seconds.")
+    edit.add_argument("--start", default="0", help="GIF start time.")
+    edit.add_argument("--duration", type=float, default=5, help="GIF duration in seconds.")
+    edit.add_argument("--fps", type=int, default=12, help="GIF frames per second.")
+    _add_common_options(edit)
 
     history = sub.add_parser("history", help="Show saved download history.")
     history.add_argument("--file", help="History file (default: from config).")
@@ -160,6 +288,20 @@ def build_parser() -> argparse.ArgumentParser:
     config.add_argument("value", nargs="?")
     config.add_argument("--config-file", help="Use a custom config file.")
 
+    plugins = sub.add_parser("plugins", help="List loaded plugins.")
+    plugins.add_argument("--dir", help="Plugin folder (default: from config).")
+
+    update = sub.add_parser("update", help="Update yt-dlp or install ffmpeg.")
+    update.add_argument("--check", action="store_true", help="Only compare versions with PyPI.")
+    update.add_argument("--ffmpeg", action="store_true", help="Install a local ffmpeg build.")
+
+    gui = sub.add_parser("gui", help="Open a simple desktop window.")
+
+    server = sub.add_parser("serve", help="Start the local web page and REST API.")
+    server.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1).")
+    server.add_argument("--port", type=int, default=8765, help="Port (default: 8765).")
+    _add_common_options(server)
+
     doctor = sub.add_parser("doctor", help="Show environment and dependency status.")
 
     sub.add_parser("menu", help="Start the interactive menu.")
@@ -172,6 +314,30 @@ def _cfg(config: Optional[Config], key: str, default: Any = None) -> Any:
     return config.get(key, default)
 
 
+def _comma_list(value: Optional[str]) -> List[str]:
+    if not value:
+        return []
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
+def _notify_config(args: argparse.Namespace, config: Optional[Config]) -> Optional[Dict[str, Any]]:
+    cfg: Dict[str, Any] = {}
+    if getattr(args, "notify_system", False) or _cfg(config, "notify_system", False):
+        cfg["system"] = True
+    token = _cfg(config, "telegram_token")
+    chat = _cfg(config, "telegram_chat_id")
+    telegram_arg = getattr(args, "telegram", None)
+    if telegram_arg:
+        if ":" in telegram_arg:
+            token, chat = telegram_arg.rsplit(":", 1)
+        else:
+            raise MVDError("--telegram needs TOKEN:CHAT_ID")
+    if token and chat:
+        cfg["telegram_token"] = token
+        cfg["telegram_chat_id"] = chat
+    return cfg or None
+
+
 def _make_downloader(args: argparse.Namespace, config: Optional[Config]) -> MVDownloader:
     retries = args.retries if getattr(args, "retries", None) is not None else _cfg(config, "retries", 3)
     timeout = (
@@ -179,11 +345,34 @@ def _make_downloader(args: argparse.Namespace, config: Optional[Config]) -> MVDo
         if getattr(args, "socket_timeout", None) is not None
         else _cfg(config, "socket_timeout", 30)
     )
+    quiet = bool(getattr(args, "quiet", False))
+    show_progress = (
+        not quiet
+        and not getattr(args, "no_progress", False)
+        and not getattr(args, "json", False)
+        and bool(_cfg(config, "progress", True))
+    )
+    progress_hook = TerminalProgress(enabled=show_progress) if show_progress else None
+
+    proxies = _comma_list(getattr(args, "proxies", None)) or list(_cfg(config, "proxies", []) or [])
+    user_agents = _comma_list(getattr(args, "user_agents", None)) or list(
+        _cfg(config, "user_agents", []) or []
+    )
+    max_filesize = (
+        getattr(args, "max_filesize", None)
+        if getattr(args, "max_filesize", None) is not None
+        else _cfg(config, "max_filesize")
+    )
+    plugins_dir = _cfg(config, "plugins_dir")
+    plugins = PluginManager(dirs=[plugins_dir]) if plugins_dir else PluginManager()
+
     return MVDownloader(
         output_dir=args.output_dir or _cfg(config, "output_dir", "."),
         proxy=args.proxy if getattr(args, "proxy", None) is not None else _cfg(config, "proxy"),
+        proxies=proxies,
+        user_agents=user_agents,
         retries=int(retries),
-        quiet=getattr(args, "quiet", False),
+        quiet=quiet,
         cookies_from_browser=getattr(args, "cookies_from_browser", None),
         cookiefile=getattr(args, "cookiefile", None),
         rate_limit=getattr(args, "rate_limit", None) or _cfg(config, "rate_limit"),
@@ -199,22 +388,162 @@ def _make_downloader(args: argparse.Namespace, config: Optional[Config]) -> MVDo
         ),
         socket_timeout=float(timeout) if timeout else None,
         filename_template=getattr(args, "filename", None) or _cfg(config, "filename_template"),
+        max_filesize=int(max_filesize) if max_filesize else None,
+        dry_run=bool(getattr(args, "dry_run", False)),
+        resume=not bool(getattr(args, "no_resume", False)),
+        notify=_notify_config(args, config),
+        plugins=plugins,
+        progress_hook=progress_hook,
     )
 
 
-def _print_results(results: List[Any], as_json: bool) -> int:
+def _print_results(results: List[Any], as_json: bool, lang: str = "en") -> int:
     if as_json:
         print(json.dumps([r.as_dict() for r in results], ensure_ascii=False, indent=2))
     else:
         for result in results:
             if result.ok:
-                print(f"OK: {result.path}")
+                if result.path:
+                    print(f"{tr(lang, 'ok')}: {result.path}")
+                else:
+                    print(f"{tr(lang, 'ok')}: {result.title or result.url} ({tr(lang, 'dry_run')})")
+                if result.hint:
+                    print(f"  {tr(lang, 'hint')}: {result.hint}", file=sys.stderr)
             else:
-                print(f"FAILED: {result.url} - {result.error}", file=sys.stderr)
+                print(
+                    f"{tr(lang, 'failed')}: {result.url} - {result.error}",
+                    file=sys.stderr,
+                )
+                if result.hint:
+                    print(f"  {tr(lang, 'hint')}: {result.hint}", file=sys.stderr)
     return 0 if all(r.ok for r in results) else 1
 
 
+def _run_edit(args: argparse.Namespace) -> int:
+    location = getattr(args, "ffmpeg_location", None)
+    action = args.action
+    src = args.src
+    dst = args.dst
+    if action == "speed":
+        out = ffmpeg_tools.change_speed(src, dst or _derived(src, f"_x{args.factor:g}"), args.factor, ffmpeg_location=location)
+    elif action == "crop":
+        out = ffmpeg_tools.crop_video(
+            src, dst or _derived(src, "_crop"), args.width, args.height, args.x, args.y, ffmpeg_location=location
+        )
+    elif action == "watermark":
+        if not args.image:
+            raise MVDError("watermark needs --image")
+        out = ffmpeg_tools.add_watermark(
+            src, args.image, dst or _derived(src, "_wm"), args.position, args.margin,
+            args.opacity, ffmpeg_location=location,
+        )
+    elif action == "loudnorm":
+        out = ffmpeg_tools.loudnorm_audio(src, dst, args.target_lufs, ffmpeg_location=location)
+    elif action == "remove-audio":
+        out = ffmpeg_tools.remove_audio(src, dst or _derived(src, "_video"), ffmpeg_location=location)
+    elif action == "extract-audio":
+        out = ffmpeg_tools.extract_audio(src, dst or _derived(src, "_audio", ".m4a"), ffmpeg_location=location)
+    elif action == "merge-audio":
+        if not args.audio:
+            raise MVDError("merge-audio needs --audio")
+        out = ffmpeg_tools.merge_audio(
+            src, args.audio, dst or _derived(src, "_merged"), replace=not args.no_replace,
+            shortest=args.shortest, ffmpeg_location=location,
+        )
+    elif action == "split-audio":
+        parts = ffmpeg_tools.split_audio(src, dst or Path(src).parent, args.segment, ffmpeg_location=location)
+        for part in parts:
+            print(f"{tr(getattr(args, 'lang', 'en'), 'ok')}: {part}")
+        return 0 if parts else 1
+    else:  # gif
+        start_s = parse_time(args.start)
+        out = ffmpeg_tools.make_gif(
+            src, dst or _derived(src, "", ".gif"), start=start_s, duration=args.duration,
+            width=args.width, fps=args.fps, ffmpeg_location=location,
+        )
+    print(f"{tr(getattr(args, 'lang', 'en'), 'ok')}: {out}")
+    return 0
+
+
+def _derived(src: str, suffix: str, ext: Optional[str] = None) -> Path:
+    path = Path(src)
+    extension = ext if ext is not None else path.suffix
+    return path.with_name(f"{path.stem}{suffix}{extension}")
+
+
+def _run_queue(args: argparse.Namespace, config: Optional[Config], lang: str) -> int:
+    queue = DownloadQueue(getattr(args, "file", None) or _cfg(config, "queue_file"))
+    action = args.action or "list"
+    if action == "path":
+        print(queue.path)
+        return 0
+    if action == "add":
+        if not args.urls:
+            raise MVDError("queue add needs at least one URL")
+        media_type = MediaType("music" if args.type == "audio" else args.type)
+        kwargs: Dict[str, Any] = {}
+        if args.format:
+            kwargs["fmt"] = args.format
+        if args.quality:
+            kwargs["quality"] = args.quality
+        if args.output_dir:
+            kwargs["output_dir"] = args.output_dir
+        if getattr(args, "no_metadata", False):
+            kwargs["metadata"] = False
+        added = queue.add_many(args.urls, media_type=media_type, **kwargs)
+        if args.json:
+            print(json.dumps(added, ensure_ascii=False, indent=2, default=str))
+        else:
+            for item in added:
+                print(tr(lang, "queue_added", url=item["url"]))
+        return 0
+    if action == "list":
+        items = queue.items()
+        if args.json:
+            print(json.dumps(items, ensure_ascii=False, indent=2, default=str))
+        elif not items:
+            print(tr(lang, "queue_empty"))
+        else:
+            for item in items:
+                target = item.get("path") or item.get("error") or ""
+                print(
+                    f"{item.get('id')}  {item.get('status'):<8} {item.get('media_type'):<8} "
+                    f"{item.get('url')}  {target}"
+                )
+        return 0
+    if action == "clear":
+        removed = queue.clear(include_pending=bool(args.all))
+        print(f"Removed {removed} job(s).")
+        return 0
+    if action == "remove":
+        if not args.id:
+            raise MVDError("queue remove needs --id")
+        if queue.remove(args.id):
+            print(f"Removed {args.id}.")
+            return 0
+        print(f"Job not found: {args.id}", file=sys.stderr)
+        return 1
+    if action == "retry":
+        count = queue.retry_failed()
+        print(f"Reset {count} failed job(s).")
+        return 0
+    # run
+    if not queue.pending() and not (args.retry_failed and queue.items(status="failed")):
+        if not args.retry_failed:
+            print(tr(lang, "queue_empty"))
+            return 0
+    dl = _make_downloader(args, config)
+    results = queue.run(
+        dl,
+        limit=args.limit,
+        retry_failed=bool(args.retry_failed),
+        on_result=lambda job, result: None,
+    )
+    return _print_results(results, getattr(args, "json", False), lang)
+
+
 def _run_command(args: argparse.Namespace) -> int:
+    lang = getattr(args, "lang", None) or "en"
     if args.command == "config":
         return _run_config(args)
     if args.command == "doctor":
@@ -224,10 +553,38 @@ def _run_command(args: argparse.Namespace) -> int:
 
         interactive_menu()
         return 0
+    if args.command == "update":
+        return _run_update(args)
+    if args.command == "gui":
+        from .gui import launch_gui
+
+        try:
+            return launch_gui()
+        except RuntimeError as exc:
+            raise MVDError(str(exc)) from exc
+    if args.command == "plugins":
+        manager = PluginManager(dirs=[args.dir] if args.dir else None)
+        names = [getattr(p, "__name__", type(p).__name__) for p in manager.plugins]
+        if args.dir is None and not names:
+            print("No plugins found.")
+        else:
+            for name in names:
+                print(name)
+        return 0
 
     config: Optional[Config] = None
     if not getattr(args, "no_config", False):
         config = Config(getattr(args, "config_file", None))
+    lang = getattr(args, "lang", None) or _cfg(config, "language", "en")
+
+    if args.command == "edit":
+        return _run_edit(args)
+    if args.command == "queue":
+        return _run_queue(args, config, lang)
+    if args.command == "serve":
+        dl = _make_downloader(args, config)
+        serve(args.host, args.port, downloader=dl)
+        return 0
 
     if args.command == "history":
         history_file = getattr(args, "file", None) or _cfg(config, "history_file")
@@ -238,7 +595,7 @@ def _run_command(args: argparse.Namespace) -> int:
             print(json.dumps(entries, ensure_ascii=False, indent=2))
         else:
             for item in entries:
-                status = "OK" if item.get("ok") else "FAILED"
+                status = tr(lang, "ok") if item.get("ok") else tr(lang, "failed")
                 target = item.get("path") or item.get("url")
                 print(f"{item.get('timestamp', '?')}  {status}  {target}")
         return 0
@@ -288,6 +645,29 @@ def _run_command(args: argparse.Namespace) -> int:
         print(json.dumps(data, ensure_ascii=False, indent=2, default=str))
         return 0
 
+    if args.command == "lyrics":
+        data = dl.lyrics(args.url, save=not args.no_save)
+        if json_output:
+            print(json.dumps(data, ensure_ascii=False, indent=2, default=str))
+        elif not data.get("found"):
+            print(f"No lyrics found for: {data.get('title')}", file=sys.stderr)
+            return 1
+        else:
+            if data.get("path"):
+                print(f"{tr(lang, 'ok')}: {data.get('path')}")
+            print(data.get("lyrics") or "")
+        return 0
+
+    if args.command == "comments":
+        rows = dl.comments(args.url, limit=args.limit)
+        if json_output:
+            print(json.dumps(rows, ensure_ascii=False, indent=2, default=str))
+        else:
+            for index, row in enumerate(rows, 1):
+                print(f"{index}. {row.get('author')} (likes: {row.get('like_count')})")
+                print(f"   {row.get('text')}")
+        return 0
+
     if args.command == "music":
         kwargs: dict = {
             "fmt": args.format or _cfg(config, "audio_format", "mp3"),
@@ -312,6 +692,14 @@ def _run_command(args: argparse.Namespace) -> int:
             "sponsorblock": args.sponsorblock or _cfg(config, "sponsorblock"),
             **base_extra,
         }
+        if args.items:
+            kwargs["playlist_items"] = args.items
+        if args.match_title or args.min_duration is not None or args.max_duration is not None:
+            from .downloader import _build_match_filter
+
+            match = _build_match_filter(args.match_title, args.min_duration, args.max_duration)
+            if match:
+                kwargs["match_filter"] = match
         media_type = MediaType.VIDEO
     elif args.command == "playlist":
         results = [
@@ -320,9 +708,30 @@ def _run_command(args: argparse.Namespace) -> int:
                 fmt=args.format or _cfg(config, "audio_format", "mp3"),
                 quality=args.audio_quality or _cfg(config, "audio_quality", "320"),
                 metadata=not args.no_metadata,
+                items=args.items,
+                title_filter=args.match_title,
+                min_duration=args.min_duration,
+                max_duration=args.max_duration,
+                **base_extra,
             )
         ]
-        return _print_results(results, json_output)
+        return _print_results(results, json_output, lang)
+    elif args.command == "channel":
+        media_type = MediaType.MUSIC if args.type == "audio" else MediaType(args.type)
+        kwargs = {
+            "items": args.items,
+            "title_filter": args.match_title,
+            "min_duration": args.min_duration,
+            "max_duration": args.max_duration,
+            **base_extra,
+        }
+        if media_type in (MediaType.MUSIC, MediaType.AUDIO):
+            kwargs["fmt"] = args.format or _cfg(config, "audio_format", "mp3")
+            kwargs["metadata"] = not args.no_metadata
+        else:
+            kwargs["fmt"] = args.format or _cfg(config, "video_format", "mp4")
+            kwargs["quality"] = args.quality or _cfg(config, "video_quality", "best")
+        return _print_results([dl.channel(args.url, media_type=media_type, **kwargs)], json_output, lang)
     elif args.command == "subtitles":
         results = [
             dl.subtitles(
@@ -334,9 +743,23 @@ def _run_command(args: argparse.Namespace) -> int:
                 auto=not args.no_auto,
             )
         ]
-        return _print_results(results, json_output)
+        return _print_results(results, json_output, lang)
+    elif args.command == "translate-subs":
+        result = dl.translated_subtitles(
+            args.url,
+            args.to,
+            languages=parse_languages(args.languages),
+            fmt=args.sub_format,
+            src_lang=args.src_lang,
+        )
+        if result.ok and result.path and args.output:
+            target = Path(args.output).expanduser()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            result.path.replace(target)
+            result.path = target
+        return _print_results([result], json_output, lang)
     elif args.command == "preview":
-        return _print_results([dl.preview(args.url, duration=args.duration)], json_output)
+        return _print_results([dl.preview(args.url, duration=args.duration)], json_output, lang)
     elif args.command == "clip":
         return _print_results(
             [
@@ -352,10 +775,41 @@ def _run_command(args: argparse.Namespace) -> int:
                 )
             ],
             json_output,
+            lang,
+        )
+    elif args.command == "gif":
+        return _print_results(
+            [
+                dl.gif(
+                    args.url,
+                    start=args.start,
+                    duration=args.duration,
+                    width=args.width,
+                    fps=args.fps,
+                    quality=args.quality,
+                )
+            ],
+            json_output,
+            lang,
+        )
+    elif args.command == "live":
+        return _print_results([dl.live(args.url, duration=args.duration)], json_output, lang)
+    elif args.command == "transcript":
+        return _print_results(
+            [
+                dl.transcript(
+                    args.url,
+                    model=args.model,
+                    language=args.language,
+                    output_format=args.format,
+                )
+            ],
+            json_output,
+            lang,
         )
     elif args.command == "chapters":
         return _print_results(
-            [dl.chapters(args.url, quality=args.quality, fmt=args.format)], json_output
+            [dl.chapters(args.url, quality=args.quality, fmt=args.format)], json_output, lang
         )
     elif args.command == "thumbnail":
         return _print_results(
@@ -365,6 +819,7 @@ def _run_command(args: argparse.Namespace) -> int:
                 )
             ],
             json_output,
+            lang,
         )
     elif args.command == "batch":
         kwargs = {}
@@ -386,7 +841,7 @@ def _run_command(args: argparse.Namespace) -> int:
             max_workers=args.jobs or 1,
             **kwargs,
         )
-        return _print_results(results, json_output)
+        return _print_results(results, json_output, lang)
     else:
         raise MVDError(f"Unknown command: {args.command}")
 
@@ -395,7 +850,7 @@ def _run_command(args: argparse.Namespace) -> int:
         results = dl.parallel(args.urls, media_type=media_type, max_workers=jobs, **kwargs)
     else:
         results = [dl.download(url, media_type=media_type, **kwargs) for url in args.urls]
-    return _print_results(results, json_output)
+    return _print_results(results, json_output, lang)
 
 
 def _run_config(args: argparse.Namespace) -> int:
@@ -422,21 +877,55 @@ def _run_config(args: argparse.Namespace) -> int:
     return 0
 
 
-def _run_doctor() -> int:
-    try:
-        import yt_dlp
+def _run_update(args: argparse.Namespace) -> int:
+    if args.ffmpeg:
+        result = ensure_ffmpeg()
+        if result.get("ok"):
+            print(f"ffmpeg: {result.get('path')}")
+            return 0
+        print(f"Error: {result.get('error')}", file=sys.stderr)
+        return 1
+    if args.check:
+        from .updater import check_for_update
 
-        ytdlp_version = getattr(yt_dlp.version, "__version__", "unknown")
-    except Exception as exc:  # pragma: no cover - depends on environment
-        ytdlp_version = f"missing ({exc})"
+        info = check_for_update()
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+        return 0
+    print("Updating yt-dlp ...")
+    result = update_ytdlp()
+    if result.get("ok"):
+        print("yt-dlp updated.")
+        return 0
+    lines = (result.get("output") or "").strip().splitlines()
+    print("Error: " + (lines[-1] if lines else "pip failed"), file=sys.stderr)
+    return 1
+
+
+def _run_doctor() -> int:
+    ytdlp_version = installed_ytdlp_version() or "missing"
     ffmpeg = find_ffmpeg()
+    try:
+        import tkinter  # noqa: F401
+
+        gui_status = "yes"
+    except Exception:
+        gui_status = "no"
+    try:
+        import faster_whisper  # noqa: F401
+
+        whisper_status = "yes"
+    except Exception:
+        whisper_status = "no"
     print(f"mv-downloader : {__version__}")
     print("author        : MrAmirRezaie (https://github.com/MrAmirR3zaie)")
     print(f"python        : {sys.version.split()[0]}")
     print(f"yt-dlp        : {ytdlp_version}")
     print(f"ffmpeg        : {ffmpeg or 'not found'}")
     print(f"ffmpeg works  : {'yes' if check_ffmpeg() else 'no'}")
+    print(f"whisper       : {whisper_status}")
+    print(f"tkinter (gui) : {gui_status}")
     print(f"config file   : {default_config_path()}")
+    print(f"queue file    : {default_queue_path()}")
     return 0
 
 
@@ -451,13 +940,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if getattr(args, "quiet", False):
         level = logging.ERROR
     logging.basicConfig(level=level, format="%(levelname)s: %(message)s")
+    lang = getattr(args, "lang", None) or "en"
     try:
         return _run_command(args)
     except KeyboardInterrupt:
-        print("\nCancelled.", file=sys.stderr)
+        print("\n" + tr(lang, "cancelled"), file=sys.stderr)
         return 130
     except (MVDError, ValueError, OSError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(f"{tr(lang, 'error')}: {exc}", file=sys.stderr)
+        hint = hint_for_error(str(exc))
+        if hint:
+            print(f"{tr(lang, 'hint')}: {hint}", file=sys.stderr)
         return 2
 
 

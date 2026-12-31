@@ -15,6 +15,10 @@ Author: **MrAmirRezaie** · GitHub: [MrAmirR3zaie](https://github.com/MrAmirR3za
 - Clip a time range, split by chapters, download thumbnails, search YouTube, list formats.
 - SponsorBlock removal, embedded subtitles and embedded cover art for videos.
 - Backwards compatible with the old `Downloader.py` functions.
+- Progress bar, dry run, playlist range and filters, channel download and a resumable queue.
+- Live streams, GIF, local ffmpeg edits, lyrics, subtitle translation, Whisper transcripts,
+  comments and notifications.
+- Simple desktop window and a local web page with REST API.
 - Ships `py.typed` for type checkers.
 - Optional marshal-based protection build for core modules (`tools/obfuscate.py`).
 
@@ -211,6 +215,48 @@ python tools/obfuscate.py --mode source --wheel
 - Obfuscation raises the cost of copying code. It is not a security boundary.
 - Publish wheels from `dist/` after building from the protected staging folder. Keep the
   readable source tree for maintenance and for source distributions.
+
+## New in 2.2.0
+
+- **Progress bar**: `TerminalProgress` shows a live bar with size, speed and ETA.
+  Disable it with `--no-progress`.
+- **Dry run**: `--dry-run` or `MVDownloader(dry_run=True)` checks the URL and options without
+  writing files.
+- **Playlist range and filters**: `--items 1:5`, `--match-title REGEX`, `--min-duration`,
+  `--max-duration`. Also in the library: `dl.playlist(..., items="1:5")`.
+- **Channel download**: `mv-downloader channel URL --items 1:10` or `dl.channel(url)`.
+- **Download queue**: `queue add URL... -t music -f mp3`, `queue list`, `queue run -n 3
+  --retry-failed`, `queue clear --all`, `queue remove --id ID`. Jobs that were running when the
+  program stopped go back to pending, so `queue run` continues the same queue. Library:
+  `DownloadQueue(path).add(...)`, `.run(downloader)`.
+- **Live streams**: `mv-downloader live URL -d 600` or `dl.live(url, duration=600)`.
+- **GIF**: `mv-downloader gif URL --start 10 -d 3 --width 480` or `dl.gif(url, ...)`.
+- **Local ffmpeg edits**: `mv-downloader edit speed|crop|watermark|loudnorm|remove-audio|
+  extract-audio|merge-audio|split-audio|gif SRC [DST]`. Library module: `mv_downloader.ffmpeg_tools`.
+- **Lyrics**: `mv-downloader lyrics URL` finds lyrics on LRCLIB and saves a `.lrc` file.
+- **Subtitle translation**: `mv-downloader translate-subs URL --to fa` (MyMemory API).
+  You can pass your own translator in the library.
+- **Speech to text**: `mv-downloader transcript URL --model base` uses Whisper; install it with
+  `pip install "mv-downloader[whisper]"`.
+- **Comments**: `mv-downloader comments URL -n 20`.
+- **Notifications**: `--notify-system`, `--telegram TOKEN:CHAT_ID`, or email via `notify()`.
+- **Proxy and User-Agent rotation**: `--proxies URL1,URL2`, `--user-agents UA1,UA2`.
+- **Better errors**: failed results include a `hint` with a likely fix.
+- **Maintenance**: `mv-downloader update` updates yt-dlp, `update --check` compares the
+  installed version with PyPI, `update --ffmpeg` installs a local ffmpeg build if needed.
+- **Plugins**: files in `~/.config/mv-downloader/plugins/` or `./mv_plugins/` can define
+  `before_download`, `after_download`, `on_error` and `register` hooks.
+- **Desktop window**: `mv-downloader gui` (needs Tkinter).
+- **Local web page and REST API**: `mv-downloader serve --host 127.0.0.1 --port 8765`.
+  Endpoints: `GET /`, `GET /api/health`, `GET /api/history`, `POST /api/download`.
+- **Persian CLI messages**: `mv-downloader --lang fa ...` or `config set language fa`.
+- **CI and docs**: `.github/workflows/ci.yml`, `docs/` and `mkdocs.yml`.
+
+### Common options added in 2.2.0
+
+`--dry-run`, `--no-progress`, `--max-filesize`, `--no-resume`, `--proxies`, `--user-agents`,
+`--notify-system`, `--telegram TOKEN:CHAT_ID`, `--items`, `--match-title`, `--min-duration`,
+`--max-duration`.
 
 ## Limitations
 

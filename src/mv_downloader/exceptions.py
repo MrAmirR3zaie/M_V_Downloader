@@ -25,3 +25,30 @@ class ConfigError(MVDError):
 
 class BrandingError(MVDError):
     """The author identity of this package was changed or removed."""
+
+
+_ERROR_HINTS = (
+    (("invalid url",), "The URL must start with http:// or https:// and have a host name."),
+    (("ffmpeg was not found", "ffmpeg was not found"), "Install ffmpeg or run: mvdl update --ffmpeg"),
+    (("unsupported url",), "Update yt-dlp (mvdl update) or check that the site is supported."),
+    (("sign in", "login required", "private video", "members-only"), "Use --cookies-from-browser chrome (or firefox) to send your cookies."),
+    (("confirm your age", "age-restricted", "age restricted", "this video is age"), "Sign in with cookies from your browser to see age-restricted media."),
+    (("not available in your country", "geo restricted", "geo-restricted", "blocked in your country", "blocked it in your country"), "Try a proxy with --proxy."),
+    (("http error 403", "http error 429", "too many requests"), "Slow down with --rate-limit or wait and retry."),
+    (("video unavailable", "this video is unavailable", "removed"), "The video was deleted or made private."),
+    (("no space left", "disk full"), "Free disk space and try again."),
+    (("permission denied",), "Choose a folder that you can write to with -o."),
+    (("timed out", "timeout", "connection reset"), "Check your network or use --proxy and a larger --socket-timeout."),
+    (("cancelled",), "The download was cancelled. Run it again to continue."),
+)
+
+
+def hint_for_error(message: Optional[str]) -> Optional[str]:
+    """Return a short fix hint for a common error message, or None."""
+    if not message:
+        return None
+    text = str(message).lower()
+    for needles, hint in _ERROR_HINTS:
+        if any(needle in text for needle in needles):
+            return hint
+    return None

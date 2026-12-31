@@ -32,6 +32,16 @@ DEFAULTS: Dict[str, Any] = {
     "no_overwrites": False,
     "restrict_filenames": False,
     "socket_timeout": 30,
+    "progress": True,
+    "queue_file": None,
+    "language": "en",
+    "proxies": [],
+    "user_agents": [],
+    "max_filesize": None,
+    "notify_system": False,
+    "telegram_token": None,
+    "telegram_chat_id": None,
+    "plugins_dir": None,
 }
 
 
