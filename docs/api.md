@@ -37,6 +37,29 @@ Every download method returns `DownloadResult(url, ok, path, title, error, hint,
 - `mv_downloader.gui` — `launch_gui`
 - `mv_downloader.server` — `create_server`, `serve`
 - `mv_downloader.i18n` — `tr`, `normalize_language`
+- `mv_downloader.chunks` — `download_in_chunks`
+- `mv_downloader.summarize` — `summarize_text`, `build_chapters`, `chapters_to_text`
+- `mv_downloader.suggest` — `suggest_title_description`
+- `mv_downloader.output` — `colorize`, `render_table`, `MultiTerminalProgress`
+- `mv_downloader.completion` — `completion_script`
+- `mv_downloader.vault` — `CookieVault`, `encrypt_bytes`, `decrypt_bytes`
+- `mv_downloader.health` — `health_check`, `collect_issue_body`, `report_issue_url`
+
+## Downloader additions in 2.3.0
+
+| Method / option | Meaning |
+| --- | --- |
+| `convert_to` | Convert the output after download, e.g. `"mp3"`. |
+| `video(..., format_id=...)` | Force one yt-dlp format id. |
+| `clip(..., mode="audio")` | Clip only the sound or only the picture (`"video"`). |
+| `channel(..., items=..., title_filter=...)` | Channel download with range and filters. |
+| `summary(url)` | Summary and chapters from subtitles. |
+| `suggest(url)` | Suggested title, description and tags. |
+| `search_history(query)` | Search saved history. |
+| `chunked(url, parts=4)` | Parallel ranged download over proxies. |
+| `cookiefile="vault://name"` | Decrypt stored cookies for one download. |
+| `queue.add(..., priority=5, scheduled_for="YYYY-MM-DD HH:MM:SS")` | Priority and schedule. |
+| `queue.ordered_pending()`, `queue.next_scheduled()` | Due jobs in run order. |
 
 ## Plugins
 

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -22,6 +24,7 @@ from typing import (
     Union,
 )
 
+from .chunks import download_in_chunks
 from .config import Config
 from .exceptions import (
     DownloadError,
@@ -36,6 +39,8 @@ from .models import DownloadResult, MediaType
 from .notify import notify as send_notify
 from .plugins import PluginManager
 from .subtitles import translate_srt_file
+from .suggest import suggest_title_description
+from .summarize import build_chapters, chapters_to_text, summarize_text
 from .utils import (
     check_ffmpeg,
     ensure_dir,
@@ -138,6 +143,7 @@ class MVDownloader:
         resume: bool = True,
         notify: Optional[Mapping[str, Any]] = None,
         plugins: Optional[Any] = None,
+        convert_to: Optional[str] = None,
     ):
         if retries < 1:
             raise ValueError("retries must be at least 1")
@@ -165,6 +171,8 @@ class MVDownloader:
         self.dry_run = bool(dry_run)
         self.resume = bool(resume)
         self.notify = dict(notify) if notify else None
+        self.convert_to = convert_to.lower().lstrip(".") if convert_to else None
+        self._temp_cookie_files: List[str] = []
         self._rotate_lock = threading.Lock()
         self._proxy_index = 0
         self._ua_index = 0
@@ -244,7 +252,12 @@ class MVDownloader:
         if self.cookies_from_browser:
             opts["cookiesfrombrowser"] = (self.cookies_from_browser,)
         if self.cookiefile:
-            opts["cookiefile"] = self.cookiefile
+            if self.cookiefile.startswith("vault://"):
+                opts["cookiefile"] = self._vault_cookie_file(
+                    self.cookiefile[len("vault://"):]
+                )
+            else:
+                opts["cookiefile"] = self.cookiefile
         if self.rate_limit:
             opts["ratelimit"] = self.rate_limit
         if self.concurrent_fragments:
@@ -280,6 +293,30 @@ class MVDownloader:
         opts["progress_hooks"] = [hook]
         return opts
 
+    def _vault_cookie_file(self, name: str) -> str:
+        """Decrypt vault cookies into a private temporary file."""
+        from .vault import CookieVault
+
+        data = CookieVault().load_cookies(name)
+        handle, path = tempfile.mkstemp(prefix="mvd-cookies-", suffix=".txt")
+        try:
+            os.write(handle, data)
+        finally:
+            try:
+                os.close(handle)
+            except Exception:
+                pass
+        self._temp_cookie_files.append(path)
+        return path
+
+    def _cleanup_temp_cookies(self) -> None:
+        for path in self._temp_cookie_files:
+            try:
+                Path(path).unlink()
+            except OSError:
+                pass
+        self._temp_cookie_files = []
+
     def _require_ffmpeg(self) -> None:
         if self.ffmpeg_location:
             return
@@ -297,23 +334,27 @@ class MVDownloader:
         import yt_dlp
 
         last_error: Optional[Exception] = None
-        for attempt in range(1, self.retries + 1):
-            if self._cancel.is_set():
-                raise DownloadError("Download cancelled")
-            try:
-                with yt_dlp.YoutubeDL(opts) as ydl:
-                    info = ydl.extract_info(url, download=True)
-                    if info is None:
-                        raise DownloadError("yt-dlp returned no information")
-                    return ydl.sanitize_info(info)
-            except yt_dlp.utils.DownloadError as exc:
-                last_error = exc
-                if attempt < self.retries:
-                    logger.warning("Attempt %s/%s failed: %s", attempt, self.retries, exc)
-                    time.sleep(min(2 ** (attempt - 1), 8))
-                else:
-                    logger.error("Download failed: %s", exc)
-        raise DownloadError(str(last_error) if last_error else "Download failed")
+        try:
+            for attempt in range(1, self.retries + 1):
+                if self._cancel.is_set():
+                    raise DownloadError("Download cancelled")
+                try:
+                    with yt_dlp.YoutubeDL(opts) as ydl:
+                        info = ydl.extract_info(url, download=True)
+                        if info is None:
+                            raise DownloadError("yt-dlp returned no information")
+                        return ydl.sanitize_info(info)
+                except yt_dlp.utils.DownloadError as exc:
+                    # Each attempt extracts a fresh link, so expired or temporary URLs are renewed.
+                    last_error = exc
+                    if attempt < self.retries:
+                        logger.warning("Attempt %s/%s failed: %s", attempt, self.retries, exc)
+                        time.sleep(min(2 ** (attempt - 1), 8))
+                    else:
+                        logger.error("Download failed: %s", exc)
+            raise DownloadError(str(last_error) if last_error else "Download failed")
+        finally:
+            self._cleanup_temp_cookies()
 
     @staticmethod
     def _resolve_path(info: Dict[str, Any], fallback: Optional[str] = None) -> Optional[Path]:
@@ -419,6 +460,21 @@ class MVDownloader:
             return result
 
         path = self._resolve_path(info)
+        if self.convert_to and path is not None:
+            try:
+                path = self._auto_convert(path)
+            except (MVDError, OSError) as exc:
+                result = DownloadResult(
+                    url=url,
+                    ok=False,
+                    path=path,
+                    title=title,
+                    error=f"Conversion to {self.convert_to} failed: {exc}",
+                    hint=hint_for_error(str(exc)),
+                    media_type=media_type,
+                    info=info,
+                )
+                return self._finish_extra(result)
         if metadata and path is not None:
             cover = None
             thumb_path = info.get("thumbnail")
@@ -446,6 +502,23 @@ class MVDownloader:
         self.plugins.run_hook("after_download", self, result)
         self._notify(result)
         return result
+
+    def _auto_convert(self, path: Path) -> Path:
+        from . import ffmpeg_tools
+
+        suffix = f".{self.convert_to}"
+        if path.suffix.lower() == suffix:
+            return path
+        target = path.with_suffix(suffix)
+        converted = ffmpeg_tools.convert_media(
+            path, target, ffmpeg_location=self.ffmpeg_location
+        )
+        try:
+            if converted.resolve() != path.resolve():
+                path.unlink()
+        except OSError:
+            pass
+        return Path(converted).resolve()
 
     def _notify(self, result: DownloadResult) -> None:
         if not self.notify:
@@ -675,9 +748,10 @@ class MVDownloader:
         write_thumbnail: bool = False,
         write_info_json: bool = False,
         sponsorblock: Optional[Union[bool, str, Sequence[str]]] = None,
+        format_id: Optional[str] = None,
         **extra: Any,
     ) -> DownloadResult:
-        """Download a video in the requested quality."""
+        """Download a video in the requested quality (or a specific *format_id*)."""
         if fmt and fmt.lower().lstrip(".") not in VIDEO_FORMATS:
             return DownloadResult(
                 url=url,
@@ -685,6 +759,9 @@ class MVDownloader:
                 error=f"Unsupported video format {fmt!r}. Use one of {sorted(VIDEO_FORMATS)}.",
                 media_type=MediaType.VIDEO,
             )
+        extra_opts = dict(extra)
+        if format_id:
+            extra_opts["format"] = str(format_id)
         try:
             factory = self._video_opts_factory(
                 quality,
@@ -698,7 +775,7 @@ class MVDownloader:
                 write_info_json=write_info_json,
                 sponsorblock=sponsorblock,
                 outtmpl=self._template(outtmpl),
-                extra=extra,
+                extra=extra_opts,
             )
         except ValueError as exc:
             return DownloadResult(url=url, ok=False, error=str(exc), media_type=MediaType.VIDEO)
@@ -757,12 +834,23 @@ class MVDownloader:
         codec: Optional[str] = None,
         framerate: Optional[Union[str, int]] = None,
         outtmpl: Optional[str] = None,
+        mode: str = "both",
         **extra: Any,
     ) -> DownloadResult:
         """Download only the part of the media between *start* and *end* seconds.
 
-        Times accept ``90``, ``1:30`` or ``01:02:03``.
+        Times accept ``90``, ``1:30`` or ``01:02:03``. *mode* is ``both``,
+        ``audio`` (only the sound) or ``video`` (picture without sound).
         """
+        mode_norm = str(mode or "both").lower()
+        if mode_norm == "sound":
+            mode_norm = "audio"
+        if mode_norm == "mute":
+            mode_norm = "video"
+        if mode_norm not in ("both", "audio", "video"):
+            return DownloadResult(
+                url=url, ok=False, error="mode must be both, audio or video", media_type=MediaType.CLIP
+            )
         try:
             start_s = parse_time(start)
             end_s = parse_time(end) if end not in (None, "") else None
@@ -780,6 +868,28 @@ class MVDownloader:
 
         def range_fn(info_dict: Dict[str, Any], ydl: Any) -> List[Dict[str, Any]]:
             return [{"start_time": start_s, "end_time": end_s}]
+
+        if mode_norm == "audio":
+            audio_fmt = fmt.lower().lstrip(".") if fmt else "mp3"
+            if audio_fmt not in AUDIO_ONLY_FORMATS:
+                audio_fmt = "mp3"
+            audio_extra: Dict[str, Any] = dict(extra)
+            audio_extra.update(
+                {"download_ranges": range_fn, "force_keyframes_at_cuts": True}
+            )
+            audio_factory = self._audio_opts_factory(
+                audio_fmt,
+                "320",
+                outtmpl=self._template(outtmpl) if outtmpl else "%(title)s_clip.%(ext)s",
+                extra=audio_extra,
+            )
+            result = self._download_media(
+                url, MediaType.CLIP, audio_factory, output_dir=output_dir, metadata=False
+            )
+            if result.ok:
+                result.info.setdefault("clip_start", start_s)
+                result.info.setdefault("clip_end", end_s)
+            return result
 
         try:
             factory = self._video_opts_factory(
@@ -802,6 +912,19 @@ class MVDownloader:
         if result.ok:
             result.info.setdefault("clip_start", start_s)
             result.info.setdefault("clip_end", end_s)
+            if mode_norm == "video" and result.path is not None and not self.dry_run:
+                from . import ffmpeg_tools
+
+                try:
+                    target = result.path.with_name(result.path.stem + "_mute" + result.path.suffix)
+                    muted = ffmpeg_tools.remove_audio(
+                        result.path, target, ffmpeg_location=self.ffmpeg_location
+                    )
+                    Path(muted).replace(result.path)
+                except (MVDError, OSError) as exc:
+                    result.ok = False
+                    result.error = f"Could not remove the audio: {exc}"
+                    result.hint = hint_for_error(str(exc))
         return result
 
     def chapters(
@@ -1471,6 +1594,128 @@ class MVDownloader:
             if len(results) >= limit:
                 break
         return results
+
+    def chunked(
+        self,
+        url: str,
+        output: Optional[Union[str, Path]] = None,
+        parts: int = 4,
+        proxies: Optional[Sequence[str]] = None,
+        headers: Optional[Mapping[str, str]] = None,
+        progress: Optional[Callable[[int, int], None]] = None,
+    ) -> DownloadResult:
+        """Download a direct media link in parallel byte ranges over several proxies."""
+        self._validate_url(url)
+        if output is None:
+            directory = ensure_dir(self.output_dir)
+            name = str(url).split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1] or "download.bin"
+            target = directory / name
+        else:
+            target = Path(output).expanduser()
+        proxy_list = list(proxies or self.proxies or ([self.proxy] if self.proxy else []))
+        merged_headers = dict(self.headers)
+        if self.user_agent:
+            merged_headers.setdefault("User-Agent", self.user_agent)
+        merged_headers.update(headers or {})
+        try:
+            path = download_in_chunks(
+                url,
+                target,
+                parts=parts,
+                proxies=proxy_list,
+                headers=merged_headers,
+                timeout=float(self.socket_timeout or 30),
+                progress=progress,
+            )
+        except Exception as exc:
+            return self._finish_extra(
+                DownloadResult(
+                    url=url,
+                    ok=False,
+                    error=str(exc),
+                    hint=hint_for_error(str(exc)),
+                    media_type=MediaType.VIDEO,
+                )
+            )
+        return self._finish_extra(
+            DownloadResult(
+                url=url,
+                ok=True,
+                path=Path(path).resolve(),
+                title=Path(path).name,
+                media_type=MediaType.VIDEO,
+            )
+        )
+
+    def summary(
+        self,
+        url: str,
+        languages: Sequence[str] = ("en",),
+        auto: bool = True,
+        max_sentences: int = 5,
+        chapter_interval: float = 60.0,
+        output_dir: Optional[Union[str, Path]] = None,
+    ) -> DownloadResult:
+        """Summarize a video from its subtitles and build a chapter list."""
+        sub = self.subtitles(url, languages=languages, fmt="srt", auto=auto, output_dir=output_dir)
+        if not sub.ok or sub.path is None:
+            return DownloadResult(
+                url=url,
+                ok=False,
+                title=sub.title,
+                error=sub.error or "Subtitle download failed.",
+                hint=sub.hint,
+                media_type=MediaType.SUBTITLES,
+            )
+        try:
+            text = Path(sub.path).read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            return self._finish_extra(
+                DownloadResult(url=url, ok=False, title=sub.title, error=str(exc), media_type=MediaType.SUBTITLES)
+            )
+        summary = summarize_text(text, max_sentences=max_sentences)
+        chapters = build_chapters(text, interval_seconds=chapter_interval)
+        summary_path = Path(sub.path).with_suffix(".summary.txt")
+        chapters_path = Path(sub.path).with_suffix(".chapters.txt")
+        summary_path.write_text(summary + "\n", encoding="utf-8")
+        chapters_path.write_text(chapters_to_text(chapters) + "\n", encoding="utf-8")
+        result = DownloadResult(
+            url=url,
+            ok=True,
+            path=summary_path,
+            title=sub.title,
+            media_type=MediaType.SUBTITLES,
+            info={
+                "summary": summary,
+                "chapters": chapters,
+                "summary_path": str(summary_path),
+                "chapters_path": str(chapters_path),
+            },
+        )
+        return self._finish_extra(result)
+
+    def suggest(self, url: str) -> Dict[str, Any]:
+        """Suggest a title, description and tags for a URL (no download)."""
+        return suggest_title_description(self.info(url))
+
+    def search_history(
+        self, query: str, limit: Optional[int] = None
+    ) -> List[Dict[str, Any]]:
+        """Search saved history by URL, title, path or error text."""
+        needle = str(query or "").strip().lower()
+        entries = self.history()
+        if needle:
+            entries = [
+                item
+                for item in entries
+                if any(
+                    needle in str(item.get(key) or "").lower()
+                    for key in ("url", "title", "path", "error")
+                )
+            ]
+        if limit is not None and limit >= 0:
+            entries = entries[: int(limit)]
+        return entries
 
     def parallel(
         self,

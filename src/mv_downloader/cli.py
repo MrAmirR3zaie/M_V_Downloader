@@ -5,13 +5,16 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from . import __version__
 from . import ffmpeg_tools
+from .completion import completion_script
 from .config import Config, DEFAULTS, default_config_path
+from .output import MultiTerminalProgress, colorize, render_table, status_color
 from .downloader import MVDownloader
 from .exceptions import MVDError, hint_for_error
 from .i18n import tr
@@ -20,6 +23,7 @@ from .plugins import PluginManager
 from .progress import TerminalProgress
 from .queue import DownloadQueue, default_queue_path
 from .server import serve
+from .summarize import chapters_to_text
 from .updater import ensure_ffmpeg, installed_ytdlp_version, update_ytdlp
 from .utils import (
     check_ffmpeg,
@@ -28,6 +32,7 @@ from .utils import (
     parse_headers,
     parse_languages,
     parse_time,
+    scan_partial_files,
 )
 
 
@@ -51,6 +56,7 @@ def _add_common_options(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--socket-timeout", type=float, help="Network timeout in seconds.")
     parser.add_argument("--max-filesize", type=int, help="Skip files larger than this many bytes.")
+    parser.add_argument("--convert-to", metavar="EXT", help="Convert the result, e.g. mp3 or mp4.")
     parser.add_argument("--dry-run", action="store_true", help="Show what would be downloaded.")
     parser.add_argument("--no-resume", action="store_true", help="Do not continue partial files.")
     parser.add_argument("--no-progress", action="store_true", help="Hide the progress bar.")
@@ -229,7 +235,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     queue = sub.add_parser("queue", help="Manage the download queue.")
     queue.add_argument(
-        "action", choices=["add", "list", "run", "clear", "remove", "retry", "path"],
+        "action",
+        choices=["add", "list", "run", "clear", "remove", "retry", "path", "partial"],
         nargs="?", default="list",
     )
     queue.add_argument("urls", nargs="*", help="URLs for 'queue add'.")
@@ -237,6 +244,8 @@ def build_parser() -> argparse.ArgumentParser:
     queue.add_argument("-t", "--type", choices=["music", "video", "audio", "playlist"], default="video")
     queue.add_argument("-f", "--format", help="Output format for 'add'.")
     queue.add_argument("-r", "--quality", help="Quality for 'add'.")
+    queue.add_argument("--priority", type=int, default=0, help="Higher runs first (default: 0).")
+    queue.add_argument("--at", help="Run after this time: YYYY-MM-DD HH:MM:SS")
     queue.add_argument("--no-metadata", action="store_true")
     queue.add_argument("-n", "--limit", type=int, help="Run at most N pending jobs.")
     queue.add_argument("--retry-failed", action="store_true", help="Retry failed jobs in 'run'.")
@@ -249,14 +258,15 @@ def build_parser() -> argparse.ArgumentParser:
         "action",
         choices=[
             "speed", "crop", "watermark", "loudnorm", "remove-audio", "extract-audio",
-            "merge-audio", "split-audio", "gif",
+            "merge-audio", "split-audio", "gif", "burn-subs", "remove-silence",
+            "resize-image", "add-text", "resize-video", "rotate-video", "compress",
         ],
     )
     edit.add_argument("src")
     edit.add_argument("dst", nargs="?")
     edit.add_argument("--factor", type=float, default=2.0, help="Speed factor (speed).")
-    edit.add_argument("--width", type=int, default=640, help="Crop/GIF width.")
-    edit.add_argument("--height", type=int, default=360, help="Crop height.")
+    edit.add_argument("--width", type=int, default=None, help="Crop/GIF/image/video width.")
+    edit.add_argument("--height", type=int, default=None, help="Crop/image/video height.")
     edit.add_argument("--x", default="center", help="Crop x position.")
     edit.add_argument("--y", default="center", help="Crop y position.")
     edit.add_argument("--image", help="Watermark image path.")
@@ -268,14 +278,87 @@ def build_parser() -> argparse.ArgumentParser:
     edit.add_argument("--no-replace", action="store_true", help="Mix audio instead of replacing.")
     edit.add_argument("--shortest", action="store_true", help="Stop at the shorter stream.")
     edit.add_argument("--segment", type=int, default=1800, help="Split length in seconds.")
-    edit.add_argument("--start", default="0", help="GIF start time.")
+    edit.add_argument("--start", default="0", help="Start time (GIF or text).")
+    edit.add_argument("--end", help="End time (text).")
     edit.add_argument("--duration", type=float, default=5, help="GIF duration in seconds.")
     edit.add_argument("--fps", type=int, default=12, help="GIF frames per second.")
+    edit.add_argument("--subs", help="Subtitle file path (burn-subs).")
+    edit.add_argument("--style", help="Subtitle style, e.g. FontSize=24 (burn-subs).")
+    edit.add_argument("--threshold", type=float, default=-35.0, help="Silence threshold in dB.")
+    edit.add_argument("--min-silence", type=float, default=0.5, help="Minimum silence length.")
+    edit.add_argument("--quality", type=int, default=85, help="Image quality 1-100.")
+    edit.add_argument("--text", help="Text to draw (add-text).")
+    edit.add_argument("--font", help="Font file path (add-text).")
+    edit.add_argument("--color", default="white", help="Text color (add-text).")
+    edit.add_argument("--font-size", type=int, default=36, help="Text size (add-text).")
+    edit.add_argument("--no-fade", action="store_true", help="No fade-in for text.")
+    edit.add_argument("--angle", type=int, default=90, help="Rotation: 90, 180 or 270.")
+    edit.add_argument("--no-keep-aspect", action="store_true", help="Do not keep aspect ratio.")
+    edit.add_argument("--crf", type=int, default=28, help="Compression quality 0-51 (lower is better).")
+    edit.add_argument("--preset", default="medium", help="x264 preset (compress).")
+    edit.add_argument("--gpu", nargs="?", const="auto", default=None, help="Use a hardware encoder.")
     _add_common_options(edit)
+
+    summarize = sub.add_parser("summarize", help="Summarize a video from its subtitles.")
+    summarize.add_argument("url")
+    summarize.add_argument("-l", "--languages", help="Subtitle languages (default: en).")
+    summarize.add_argument("--no-auto", action="store_true", help="Skip auto subtitles.")
+    summarize.add_argument("--max-sentences", type=int, default=5, help="Summary length.")
+    summarize.add_argument("--chapter-interval", type=float, default=60, help="Chapter length (s).")
+    _add_common_options(summarize)
+
+    suggest = sub.add_parser("suggest", help="Suggest a title, description and tags.")
+    suggest.add_argument("url")
+    _add_common_options(suggest)
+
+    search_subs = sub.add_parser("search-subs", help="Search text inside subtitle files.")
+    search_subs.add_argument("query")
+    search_subs.add_argument("-d", "--directory", default=".", help="Folder to search (default: .).")
+    search_subs.add_argument("-n", "--limit", type=int, default=50, help="Maximum matches.")
+    search_subs.add_argument("--json", action="store_true", help="Print results as JSON.")
+
+    chunks = sub.add_parser("chunks", help="Download a direct link in parallel parts over proxies.")
+    chunks.add_argument("url")
+    chunks.add_argument("--output-file", help="Output file path.")
+    chunks.add_argument("--parts", type=int, default=4, help="Number of parts (default: 4).")
+    _add_common_options(chunks)
+
+    concat = sub.add_parser("concat", help="Join media files with the same codecs.")
+    concat.add_argument("output", help="Output file path.")
+    concat.add_argument("inputs", nargs="+", help="Input files in order.")
+    concat.add_argument("--ffmpeg-location", help="Path of the ffmpeg binary.")
+
+    pick = sub.add_parser("pick", help="List formats and choose one interactively.")
+    pick.add_argument("url")
+    pick.add_argument("-t", "--type", choices=["video", "music"], default="video")
+    pick.add_argument("-f", "--format", help="Output container or audio format.")
+    _add_common_options(pick)
+
+    completion = sub.add_parser("completion", help="Print a shell completion script.")
+    completion.add_argument("shell", nargs="?", choices=["bash", "zsh", "fish"], help="Shell name.")
+
+    vault = sub.add_parser("vault", help="Store cookie files encrypted.")
+    vault.add_argument("action", choices=["save", "export", "list", "remove"], nargs="?", default="list")
+    vault.add_argument("name", nargs="?", help="Vault entry name.")
+    vault.add_argument("file", nargs="?", help="Cookie file for 'save'.")
+    vault.add_argument("--out", help="Destination for 'export'.")
+    vault.add_argument("--vault-file", help="Vault file path.")
+    vault.add_argument("--password", help="Vault password (or set MVD_VAULT_PASSWORD).")
+
+    health = sub.add_parser("health", help="Check the installation and dependencies.")
+    health.add_argument("--network", action="store_true", help="Also check the network.")
+    health.add_argument("--json", action="store_true", help="Print results as JSON.")
+
+    report_issue = sub.add_parser("report-issue", help="Make a prefilled GitHub issue link.")
+    report_issue.add_argument("title", nargs="?", default="Problem", help="Issue title.")
+    report_issue.add_argument("--error", help="Error message.")
+    report_issue.add_argument("--base-url", help="Issue URL base.")
+    report_issue.add_argument("--json", action="store_true", help="Print URL and body as JSON.")
 
     history = sub.add_parser("history", help="Show saved download history.")
     history.add_argument("--file", help="History file (default: from config).")
     history.add_argument("-n", "--limit", type=int, default=20, help="Number of entries.")
+    history.add_argument("--search", help="Filter entries by text.")
     history.add_argument("--json", action="store_true", help="Print results as JSON.")
 
     info = sub.add_parser("info", help="Show metadata for a URL.")
@@ -352,7 +435,13 @@ def _make_downloader(args: argparse.Namespace, config: Optional[Config]) -> MVDo
         and not getattr(args, "json", False)
         and bool(_cfg(config, "progress", True))
     )
-    progress_hook = TerminalProgress(enabled=show_progress) if show_progress else None
+    jobs = int(getattr(args, "jobs", 1) or 1)
+    if show_progress and jobs > 1:
+        progress_hook = MultiTerminalProgress(enabled=True).auto_hook()
+    elif show_progress:
+        progress_hook = TerminalProgress(enabled=True)
+    else:
+        progress_hook = None
 
     proxies = _comma_list(getattr(args, "proxies", None)) or list(_cfg(config, "proxies", []) or [])
     user_agents = _comma_list(getattr(args, "user_agents", None)) or list(
@@ -394,6 +483,7 @@ def _make_downloader(args: argparse.Namespace, config: Optional[Config]) -> MVDo
         notify=_notify_config(args, config),
         plugins=plugins,
         progress_hook=progress_hook,
+        convert_to=getattr(args, "convert_to", None),
     )
 
 
@@ -428,7 +518,8 @@ def _run_edit(args: argparse.Namespace) -> int:
         out = ffmpeg_tools.change_speed(src, dst or _derived(src, f"_x{args.factor:g}"), args.factor, ffmpeg_location=location)
     elif action == "crop":
         out = ffmpeg_tools.crop_video(
-            src, dst or _derived(src, "_crop"), args.width, args.height, args.x, args.y, ffmpeg_location=location
+            src, dst or _derived(src, "_crop"), args.width or 640, args.height or 360, args.x, args.y,
+            ffmpeg_location=location,
         )
     elif action == "watermark":
         if not args.image:
@@ -455,11 +546,49 @@ def _run_edit(args: argparse.Namespace) -> int:
         for part in parts:
             print(f"{tr(getattr(args, 'lang', 'en'), 'ok')}: {part}")
         return 0 if parts else 1
+    elif action == "burn-subs":
+        if not args.subs:
+            raise MVDError("burn-subs needs --subs FILE")
+        out = ffmpeg_tools.burn_subtitles(
+            src, args.subs, dst or _derived(src, "_subbed"), args.style, ffmpeg_location=location
+        )
+    elif action == "remove-silence":
+        out = ffmpeg_tools.remove_silence(
+            src, dst or _derived(src, "_nosilence"), args.threshold, args.min_silence,
+            ffmpeg_location=location,
+        )
+    elif action == "resize-image":
+        out = ffmpeg_tools.convert_image(
+            src, dst or _derived(src, "_resized"), args.width, args.height, args.quality,
+            ffmpeg_location=location,
+        )
+    elif action == "add-text":
+        if not args.text:
+            raise MVDError("add-text needs --text")
+        start_s = parse_time(args.start)
+        end_s = parse_time(args.end) if args.end else None
+        out = ffmpeg_tools.add_text(
+            src, dst or _derived(src, "_text"), args.text, position=args.position,
+            size=args.font_size, color=args.color, start=start_s, end=end_s,
+            fade=not args.no_fade, font=args.font, ffmpeg_location=location,
+        )
+    elif action == "resize-video":
+        out = ffmpeg_tools.resize_video(
+            src, dst or _derived(src, "_resized"), args.width, args.height,
+            keep_aspect=not args.no_keep_aspect, ffmpeg_location=location,
+        )
+    elif action == "rotate-video":
+        out = ffmpeg_tools.rotate_video(src, dst or _derived(src, "_rotated"), args.angle, ffmpeg_location=location)
+    elif action == "compress":
+        out = ffmpeg_tools.compress_video(
+            src, dst or _derived(src, "_compressed"), args.crf, args.preset,
+            gpu=args.gpu, ffmpeg_location=location,
+        )
     else:  # gif
         start_s = parse_time(args.start)
         out = ffmpeg_tools.make_gif(
             src, dst or _derived(src, "", ".gif"), start=start_s, duration=args.duration,
-            width=args.width, fps=args.fps, ffmpeg_location=location,
+            width=args.width or 480, fps=args.fps, ffmpeg_location=location,
         )
     print(f"{tr(getattr(args, 'lang', 'en'), 'ok')}: {out}")
     return 0
@@ -477,6 +606,17 @@ def _run_queue(args: argparse.Namespace, config: Optional[Config], lang: str) ->
     if action == "path":
         print(queue.path)
         return 0
+    if action == "partial":
+        directory = getattr(args, "output_dir", None) or _cfg(config, "output_dir", ".")
+        files = scan_partial_files(directory)
+        if args.json:
+            print(json.dumps([{"file": str(p), "bytes": p.stat().st_size} for p in files], indent=2))
+        elif not files:
+            print("No partial files found.")
+        else:
+            for path in files:
+                print(f"{format_bytes(path.stat().st_size):>10}  {path}")
+        return 0
     if action == "add":
         if not args.urls:
             raise MVDError("queue add needs at least one URL")
@@ -490,7 +630,16 @@ def _run_queue(args: argparse.Namespace, config: Optional[Config], lang: str) ->
             kwargs["output_dir"] = args.output_dir
         if getattr(args, "no_metadata", False):
             kwargs["metadata"] = False
-        added = queue.add_many(args.urls, media_type=media_type, **kwargs)
+        added = [
+            queue.add(
+                url,
+                media_type=media_type,
+                priority=int(getattr(args, "priority", 0) or 0),
+                scheduled_for=getattr(args, "at", None) or None,
+                **kwargs,
+            )
+            for url in args.urls
+        ]
         if args.json:
             print(json.dumps(added, ensure_ascii=False, indent=2, default=str))
         else:
@@ -506,9 +655,18 @@ def _run_queue(args: argparse.Namespace, config: Optional[Config], lang: str) ->
         else:
             for item in items:
                 target = item.get("path") or item.get("error") or ""
+                status = str(item.get("status") or "")
+                colored = colorize(status.ljust(8), status_color(status == "ok"), sys.stdout)
+                when = item.get("scheduled_for") or ""
+                priority = int(item.get("priority") or 0)
+                extra_text = ""
+                if priority:
+                    extra_text += f" p={priority}"
+                if when:
+                    extra_text += f" at={when}"
                 print(
-                    f"{item.get('id')}  {item.get('status'):<8} {item.get('media_type'):<8} "
-                    f"{item.get('url')}  {target}"
+                    f"{item.get('id')}  {colored} {item.get('media_type'):<8} "
+                    f"{item.get('url')}  {target}{extra_text}"
                 )
         return 0
     if action == "clear":
@@ -528,18 +686,119 @@ def _run_queue(args: argparse.Namespace, config: Optional[Config], lang: str) ->
         print(f"Reset {count} failed job(s).")
         return 0
     # run
-    if not queue.pending() and not (args.retry_failed and queue.items(status="failed")):
-        if not args.retry_failed:
+    if args.retry_failed:
+        queue.retry_failed()
+    if not queue.ordered_pending():
+        next_time = queue.next_scheduled()
+        if next_time:
+            print(f"No jobs are due now. Next scheduled job: {next_time}")
+        else:
             print(tr(lang, "queue_empty"))
-            return 0
+        return 0
     dl = _make_downloader(args, config)
-    results = queue.run(
-        dl,
-        limit=args.limit,
-        retry_failed=bool(args.retry_failed),
-        on_result=lambda job, result: None,
-    )
+    results = queue.run(dl, limit=args.limit)
     return _print_results(results, getattr(args, "json", False), lang)
+
+
+def _run_vault(args: argparse.Namespace) -> int:
+    from .vault import CookieVault
+
+    vault = CookieVault(getattr(args, "vault_file", None), password=getattr(args, "password", None))
+    action = args.action or "list"
+    if action == "list":
+        names = vault.names()
+        print("\n".join(names) if names else "Vault is empty.")
+    elif action == "save":
+        if not args.name or not args.file:
+            raise MVDError("vault save needs NAME and FILE")
+        vault.save_cookies(args.name, args.file)
+        print(f"Saved {args.name}.")
+    elif action == "export":
+        if not args.name:
+            raise MVDError("vault export needs NAME")
+        destination = args.out or f"{args.name}.txt"
+        print(vault.export_cookies(args.name, destination))
+    elif action == "remove":
+        if not args.name:
+            raise MVDError("vault remove needs NAME")
+        print("Removed." if vault.remove(args.name) else "Not found.")
+    return 0
+
+
+def _run_health(args: argparse.Namespace) -> int:
+    from .health import health_check
+
+    report = health_check(include_network=bool(getattr(args, "network", False)))
+    if getattr(args, "json", False):
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        for name, item in report["checks"].items():
+            state = "ok" if item.get("ok") else "FAIL"
+            print(f"{name:<10}: {state:<4} - {item.get('detail')}")
+        if report.get("warnings"):
+            print("Warnings: " + ", ".join(report["warnings"]))
+    return 0 if report["ok"] else 1
+
+
+def _run_report_issue(args: argparse.Namespace) -> int:
+    from .health import collect_issue_body, report_issue_url
+
+    body = collect_issue_body(getattr(args, "error", None), {"command": " ".join(sys.argv)})
+    url = report_issue_url(args.title or "Problem", body, getattr(args, "base_url", None))
+    if getattr(args, "json", False):
+        print(json.dumps({"url": url, "body": body}, ensure_ascii=False, indent=2))
+    else:
+        print(url)
+    return 0
+
+
+def _run_pick(
+    args: argparse.Namespace, config: Optional[Config], dl: MVDownloader, lang: str, json_output: bool
+) -> int:
+    rows = dl.formats(args.url)
+    if not rows:
+        print("No formats found.", file=sys.stderr)
+        return 1
+    if not json_output:
+        print(
+            render_table(
+                ["id", "ext", "resolution", "codec", "size", "note"],
+                [
+                    [
+                        row.get("format_id"),
+                        row.get("ext"),
+                        row.get("resolution"),
+                        row.get("vcodec") or "-",
+                        format_bytes(row.get("filesize")),
+                        row.get("note") or "",
+                    ]
+                    for row in rows
+                ],
+                sys.stdout,
+            )
+        )
+    try:
+        choice = input("Format id (empty to cancel): ").strip()
+    except EOFError:
+        choice = ""
+    if not choice:
+        return 1
+    if not any(str(row.get("format_id")) == choice for row in rows):
+        raise MVDError(f"Unknown format id: {choice}")
+    if args.type == "music":
+        result = dl.music(
+            args.url,
+            fmt=args.format or _cfg(config, "audio_format", "mp3"),
+            **{"format": choice},
+        )
+    else:
+        result = dl.video(
+            args.url,
+            quality=_cfg(config, "video_quality", "best"),
+            fmt=args.format or _cfg(config, "video_format", "mp4"),
+            format_id=choice,
+        )
+    return _print_results([result], json_output, lang)
 
 
 def _run_command(args: argparse.Namespace) -> int:
@@ -571,6 +830,17 @@ def _run_command(args: argparse.Namespace) -> int:
             for name in names:
                 print(name)
         return 0
+    if args.command == "completion":
+        shell = args.shell or Path(os.environ.get("SHELL", "bash")).name
+        try:
+            print(completion_script(shell), end="")
+        except ValueError as exc:
+            raise MVDError(str(exc)) from exc
+        return 0
+    if args.command == "health":
+        return _run_health(args)
+    if args.command == "report-issue":
+        return _run_report_issue(args)
 
     config: Optional[Config] = None
     if not getattr(args, "no_config", False):
@@ -579,6 +849,31 @@ def _run_command(args: argparse.Namespace) -> int:
 
     if args.command == "edit":
         return _run_edit(args)
+    if args.command == "concat":
+        out = ffmpeg_tools.concat_media(
+            args.inputs, args.output, ffmpeg_location=args.ffmpeg_location
+        )
+        print(f"{tr(lang, 'ok')}: {out}")
+        return 0
+    if args.command == "search-subs":
+        from .subtitles import search_subtitles
+
+        rows = search_subtitles(args.directory, args.query, limit=args.limit)
+        if args.json:
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
+        elif not rows:
+            print("No matches.")
+        else:
+            print(
+                render_table(
+                    ["file", "line", "text"],
+                    [[row["file"], row["line"], row["text"]] for row in rows],
+                    sys.stdout,
+                )
+            )
+        return 0 if rows else 1
+    if args.command == "vault":
+        return _run_vault(args)
     if args.command == "queue":
         return _run_queue(args, config, lang)
     if args.command == "serve":
@@ -590,14 +885,19 @@ def _run_command(args: argparse.Namespace) -> int:
         history_file = getattr(args, "file", None) or _cfg(config, "history_file")
         entries: List[dict] = []
         if history_file:
-            entries = MVDownloader(history_file=history_file).history(limit=args.limit)
+            hist_dl = MVDownloader(history_file=history_file)
+            if getattr(args, "search", None):
+                entries = hist_dl.search_history(args.search, limit=args.limit)
+            else:
+                entries = hist_dl.history(limit=args.limit)
         if args.json:
             print(json.dumps(entries, ensure_ascii=False, indent=2))
         else:
             for item in entries:
                 status = tr(lang, "ok") if item.get("ok") else tr(lang, "failed")
+                colored = colorize(status, status_color(bool(item.get("ok"))), sys.stdout)
                 target = item.get("path") or item.get("url")
-                print(f"{item.get('timestamp', '?')}  {status}  {target}")
+                print(f"{item.get('timestamp', '?')}  {colored}  {target}")
         return 0
 
     if args.command == "search":
@@ -625,13 +925,23 @@ def _run_command(args: argparse.Namespace) -> int:
         if args.json:
             print(json.dumps(rows, ensure_ascii=False, indent=2, default=str))
         else:
-            for row in rows:
-                size = format_bytes(row.get("filesize"))
-                print(
-                    f"{row.get('format_id') or '?':>6}  {row.get('ext') or '?':<5}  "
-                    f"{row.get('resolution'):<12}  {str(row.get('vcodec'))[:8]:<8}  "
-                    f"{size:>9}  {row.get('note') or ''}"
+            print(
+                render_table(
+                    ["id", "ext", "resolution", "codec", "size", "note"],
+                    [
+                        [
+                            row.get("format_id") or "?",
+                            row.get("ext") or "?",
+                            row.get("resolution") or "?",
+                            str(row.get("vcodec") or "?")[:8],
+                            format_bytes(row.get("filesize")),
+                            row.get("note") or "",
+                        ]
+                        for row in rows
+                    ],
+                    sys.stdout,
                 )
+            )
         return 0
 
     dl = _make_downloader(args, config)
@@ -667,6 +977,48 @@ def _run_command(args: argparse.Namespace) -> int:
                 print(f"{index}. {row.get('author')} (likes: {row.get('like_count')})")
                 print(f"   {row.get('text')}")
         return 0
+
+    if args.command == "summarize":
+        result = dl.summary(
+            args.url,
+            languages=parse_languages(
+                args.languages or _cfg(config, "subtitle_languages", ["en"])
+            ),
+            auto=not args.no_auto,
+            max_sentences=args.max_sentences,
+            chapter_interval=args.chapter_interval,
+        )
+        if json_output:
+            payload = result.as_dict()
+            payload["summary"] = result.info.get("summary")
+            payload["chapters"] = result.info.get("chapters")
+            print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        elif result.ok:
+            print(result.info.get("summary") or "")
+            if result.info.get("chapters"):
+                print("\nChapters:")
+                print(chapters_to_text(result.info["chapters"]))
+            print(f"\n{tr(lang, 'ok')}: {result.path}")
+        else:
+            print(f"{tr(lang, 'failed')}: {result.error}", file=sys.stderr)
+        return 0 if result.ok else 1
+
+    if args.command == "suggest":
+        data = dl.suggest(args.url)
+        if json_output:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
+            print(f"Title: {data['title']}")
+            print("\nDescription:\n" + data["description"])
+            print("\nTags: " + ", ".join(data["tags"]))
+        return 0
+
+    if args.command == "chunks":
+        result = dl.chunked(args.url, output=args.output_file, parts=args.parts)
+        return _print_results([result], json_output, lang)
+
+    if args.command == "pick":
+        return _run_pick(args, config, dl, lang, json_output)
 
     if args.command == "music":
         kwargs: dict = {

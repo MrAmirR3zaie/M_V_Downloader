@@ -28,6 +28,9 @@ def launch_gui() -> int:
     format_var = tk.StringVar(value="mp4")
     quality_var = tk.StringVar(value="best")
     out_var = tk.StringVar(value=".")
+    notify_var = tk.BooleanVar(value=False)
+    proxies_var = tk.StringVar(value="")
+    max_mb_var = tk.StringVar(value="")
     status_var = tk.StringVar(value="Ready")
 
     frame = ttk.Frame(root, padding=10)
@@ -43,6 +46,11 @@ def launch_gui() -> int:
     add_row(2, "Format", ttk.Entry(frame, textvariable=format_var))
     add_row(3, "Quality", ttk.Entry(frame, textvariable=quality_var))
     add_row(4, "Folder", ttk.Entry(frame, textvariable=out_var))
+    add_row(5, "Proxies (comma separated, optional)", ttk.Entry(frame, textvariable=proxies_var))
+    add_row(6, "Max file size in MB (optional)", ttk.Entry(frame, textvariable=max_mb_var))
+    ttk.Checkbutton(frame, text="Desktop notification when done", variable=notify_var).grid(
+        row=7, column=0, columnspan=4, sticky="w", pady=3
+    )
 
     def choose_folder() -> None:
         folder = filedialog.askdirectory()
@@ -51,10 +59,10 @@ def launch_gui() -> int:
 
     ttk.Button(frame, text="...", command=choose_folder).grid(row=4, column=3)
     ttk.Label(frame, textvariable=status_var, wraplength=560).grid(
-        row=5, column=0, columnspan=4, sticky="w", pady=8
+        row=8, column=0, columnspan=4, sticky="w", pady=8
     )
     bar = ttk.Progressbar(frame, mode="determinate", maximum=100)
-    bar.grid(row=6, column=0, columnspan=4, sticky="ew")
+    bar.grid(row=9, column=0, columnspan=4, sticky="ew")
 
     def hook(status: dict) -> None:
         if status.get("status") == "downloading":
@@ -67,9 +75,20 @@ def launch_gui() -> int:
         elif status.get("status") == "finished":
             root.after(0, lambda: bar.configure(value=100))
 
-    def worker(url: str, media_type: str, fmt: str, quality: str, folder: str) -> None:
+    def worker(
+        url: str, media_type: str, fmt: str, quality: str, folder: str,
+        notify: bool, proxies: str, max_mb: str,
+    ) -> None:
         try:
-            dl = MVDownloader(output_dir=folder, progress_hook=hook)
+            proxy_list = [p.strip() for p in proxies.split(",") if p.strip()]
+            max_size = int(float(max_mb) * 1024 * 1024) if max_mb.strip() else None
+            dl = MVDownloader(
+                output_dir=folder,
+                progress_hook=hook,
+                proxies=proxy_list or None,
+                max_filesize=max_size,
+                notify={"system": True} if notify else None,
+            )
             if media_type in ("music", "audio"):
                 result = dl.download(url, media_type, fmt=fmt or "mp3")
             elif media_type == "subtitles":
@@ -90,11 +109,20 @@ def launch_gui() -> int:
         status_var.set("Downloading...")
         threading.Thread(
             target=worker,
-            args=(url, type_var.get(), format_var.get().strip(), quality_var.get().strip(), out_var.get().strip() or "."),
+            args=(
+                url,
+                type_var.get(),
+                format_var.get().strip(),
+                quality_var.get().strip(),
+                out_var.get().strip() or ".",
+                bool(notify_var.get()),
+                proxies_var.get(),
+                max_mb_var.get(),
+            ),
             daemon=True,
         ).start()
 
-    ttk.Button(frame, text="Download", command=start).grid(row=7, column=0, columnspan=4, pady=8)
+    ttk.Button(frame, text="Download", command=start).grid(row=10, column=0, columnspan=4, pady=8)
     frame.columnconfigure(1, weight=1)
 
     root.mainloop()

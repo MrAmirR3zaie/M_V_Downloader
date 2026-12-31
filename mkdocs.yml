@@ -5,5 +5,17 @@ repo_url: https://github.com/MrAmirR3zaie
 nav:
   - Home: index.md
   - API: api.md
+  - Privacy: privacy.md
+  - Legal: legal.md
+  - فارسی: fa/index.md
 theme:
   name: material
+  language: en
+  palette:
+    - scheme: default
+      primary: indigo
+plugins:
+  - search
+markdown_extensions:
+  - tables
+  - fenced_code

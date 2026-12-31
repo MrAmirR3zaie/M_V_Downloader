@@ -7,12 +7,15 @@ import os
 import threading
 import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Union
 
 from .config import Config, default_config_path
 from .exceptions import MVDError
 from .models import DownloadResult, MediaType
+
+SCHEDULE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 PENDING = "pending"
 RUNNING = "running"
@@ -66,12 +69,27 @@ class DownloadQueue:
         self,
         url: str,
         media_type: Union[str, MediaType] = MediaType.VIDEO,
+        priority: int = 0,
+        scheduled_for: Optional[str] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
-        """Add one job. Duplicate pending/ok URLs are ignored."""
+        """Add one job. Duplicate pending/ok URLs are ignored.
+
+        *priority* is an integer (higher runs first). *scheduled_for* is a
+        ``YYYY-MM-DD HH:MM:SS`` time; the job waits until then.
+        """
         text = str(url).strip()
         if not text:
             raise ValueError("URL must not be empty")
+        if scheduled_for is not None:
+            scheduled_for = str(scheduled_for).strip() or None
+            if scheduled_for:
+                try:
+                    datetime.strptime(scheduled_for, SCHEDULE_FORMAT)
+                except ValueError as exc:
+                    raise ValueError(
+                        "scheduled_for must use YYYY-MM-DD HH:MM:SS"
+                    ) from exc
         mt = MediaType(media_type).value
         with self._lock:
             for item in self._items:
@@ -82,6 +100,8 @@ class DownloadQueue:
                 "url": text,
                 "media_type": mt,
                 "kwargs": dict(kwargs),
+                "priority": int(priority or 0),
+                "scheduled_for": scheduled_for,
                 "status": PENDING,
                 "attempts": 0,
                 "path": None,
@@ -91,6 +111,35 @@ class DownloadQueue:
             self._items.append(item)
         self.save()
         return dict(item)
+
+    def ordered_pending(self, now: Optional[Any] = None) -> List[Dict[str, Any]]:
+        """Pending jobs that are due now, highest priority first."""
+        current = now if now is not None else time.strftime("%Y-%m-%d %H:%M:%S")
+        if not isinstance(current, str):
+            current = current.strftime("%Y-%m-%d %H:%M:%S")
+        due: List[Dict[str, Any]] = []
+        for item in self.pending():
+            when = item.get("scheduled_for")
+            if when and str(when) > current:
+                continue
+            due.append(item)
+
+        def sort_key(item: Dict[str, Any]) -> tuple:
+            when = item.get("scheduled_for") or ""
+            return (0 if when else 1, when, -int(item.get("priority") or 0), item.get("added_at") or "")
+
+        due.sort(key=sort_key)
+        return due
+
+    def next_scheduled(self) -> Optional[str]:
+        """Return the earliest future schedule time, or None."""
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        future = [
+            str(item.get("scheduled_for"))
+            for item in self.pending()
+            if item.get("scheduled_for") and str(item.get("scheduled_for")) > now
+        ]
+        return min(future) if future else None
 
     def add_many(
         self, urls: Iterable[str], media_type: Union[str, MediaType] = MediaType.VIDEO, **kwargs: Any
@@ -160,7 +209,7 @@ class DownloadQueue:
         if retry_failed:
             self.retry_failed()
         results: List[DownloadResult] = []
-        jobs = self.pending()
+        jobs = self.ordered_pending()
         if limit is not None and limit >= 0:
             jobs = jobs[: int(limit)]
         for job in jobs:

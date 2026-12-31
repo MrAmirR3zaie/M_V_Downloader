@@ -278,6 +278,306 @@ def split_audio(
     return after
 
 
+def _escape_filter_path(path: Path) -> str:
+    text = str(path).replace("\\", "/")
+    for char in (":", "'", "[", "]", ",", ";"):
+        text = text.replace(char, "\\" + char)
+    return text
+
+
+def burn_subtitles(
+    src: PathLike,
+    srt: PathLike,
+    dst: PathLike,
+    force_style: Optional[str] = None,
+    ffmpeg_location: Optional[str] = None,
+) -> Path:
+    """Burn subtitles into the video picture (hard subtitles)."""
+    source = _check_src(src)
+    subtitle = _check_src(srt)
+    target = Path(dst).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    vf = f"subtitles='{_escape_filter_path(subtitle)}'"
+    if force_style:
+        vf += f":force_style='{str(force_style).replace(chr(39), '')}'"
+    run_ffmpeg(["-i", source, "-vf", vf, "-c:a", "copy", target], ffmpeg_location)
+    return target
+
+
+def remove_silence(
+    src: PathLike,
+    dst: PathLike,
+    threshold_db: float = -35.0,
+    min_duration: float = 0.5,
+    ffmpeg_location: Optional[str] = None,
+) -> Path:
+    """Cut silent parts from an audio or video file."""
+    source = _check_src(src)
+    target = Path(dst).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if min_duration <= 0:
+        raise MVDError("min_duration must be positive")
+    threshold = f"{float(threshold_db):g}dB"
+    af = (
+        f"silenceremove=start_periods=1:start_duration={min_duration}:"
+        f"start_threshold={threshold}:stop_periods=-1:"
+        f"stop_duration={min_duration}:stop_threshold={threshold}"
+    )
+    run_ffmpeg(["-i", source, "-af", af, "-c:v", "copy", target], ffmpeg_location)
+    return target
+
+
+def convert_image(
+    src: PathLike,
+    dst: PathLike,
+    width: Optional[int] = None,
+    height: Optional[int] = None,
+    quality: int = 85,
+    ffmpeg_location: Optional[str] = None,
+) -> Path:
+    """Resize and/or compress an image (quality 1-100, higher is better)."""
+    source = _check_src(src)
+    target = Path(dst).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    filters: List[str] = []
+    if width or height:
+        w = int(width) if width else -2
+        h = int(height) if height else -2
+        filters.append(f"scale={w}:{h}:force_original_aspect_ratio=decrease")
+    args: List[object] = ["-i", source]
+    if filters:
+        args += ["-vf", ",".join(filters)]
+    q = max(1, min(31, int(round((100 - float(quality)) * 30 / 100)) + 1))
+    args += ["-q:v", str(q), target]
+    run_ffmpeg(args, ffmpeg_location)
+    return target
+
+
+def _find_font() -> Optional[str]:
+    candidates = [
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "C:/Windows/Fonts/arial.ttf",
+    ]
+    for item in candidates:
+        if Path(item).is_file():
+            return item
+    return None
+
+
+def add_text(
+    src: PathLike,
+    dst: PathLike,
+    text: str,
+    position: str = "bottom",
+    size: int = 36,
+    color: str = "white",
+    start: float = 0.0,
+    end: Optional[float] = None,
+    fade: bool = True,
+    font: Optional[str] = None,
+    ffmpeg_location: Optional[str] = None,
+) -> Path:
+    """Draw a text title on the video, with a short fade-in by default."""
+    source = _check_src(src)
+    target = Path(dst).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not str(text).strip():
+        raise MVDError("text must not be empty")
+    if start < 0:
+        raise MVDError("start must not be negative")
+    if end is not None and end <= start:
+        raise MVDError("end must be after start")
+    escaped = str(text)
+    for old, new in (("\\", "\\\\"), (":", "\\:"), ("'", "\\'"), ("%", "\\%")):
+        escaped = escaped.replace(old, new)
+    positions = {
+        "top": "x=(w-text_w)/2:y=40",
+        "bottom": "x=(w-text_w)/2:y=h-text_h-40",
+        "center": "x=(w-text_w)/2:y=(h-text_h)/2",
+    }
+    xy = positions.get(position, positions["bottom"])
+    fontfile = font or _find_font()
+    parts = [f"text='{escaped}'", "expansion=none", f"fontsize={int(size)}", f"fontcolor={color}", xy]
+    if fontfile:
+        parts.insert(1, f"fontfile='{str(fontfile).replace(chr(58), chr(92) + chr(58))}'")
+    if start > 0 or end is not None:
+        if end is not None:
+            parts.append(f"enable='between(t,{start},{end})'")
+        else:
+            parts.append(f"enable='gte(t,{start})'")
+    if fade:
+        parts.append(f"alpha='if(lt(t,{start}+0.5),(t-{start})/0.5,1)'")
+    run_ffmpeg(
+        ["-i", source, "-vf", "drawtext=" + ":".join(parts), "-c:a", "copy", target],
+        ffmpeg_location,
+    )
+    return target
+
+
+def resize_video(
+    src: PathLike,
+    dst: PathLike,
+    width: Optional[int] = None,
+    height: Optional[int] = None,
+    keep_aspect: bool = True,
+    ffmpeg_location: Optional[str] = None,
+) -> Path:
+    """Change the resolution or aspect ratio of a video."""
+    source = _check_src(src)
+    target = Path(dst).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not width and not height:
+        raise MVDError("width or height is required")
+    if width and height:
+        w, h = int(width), int(height)
+        if keep_aspect:
+            vf = (
+                f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
+                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
+            )
+        else:
+            vf = f"scale={w}:{h}"
+    elif width:
+        vf = f"scale={int(width)}:-2"
+    else:
+        vf = f"scale=-2:{int(height)}"
+    run_ffmpeg(["-i", source, "-vf", vf, "-c:a", "copy", target], ffmpeg_location)
+    return target
+
+
+def rotate_video(
+    src: PathLike,
+    dst: PathLike,
+    angle: int = 90,
+    ffmpeg_location: Optional[str] = None,
+) -> Path:
+    """Rotate a video clockwise by 90, 180 or 270 degrees."""
+    source = _check_src(src)
+    target = Path(dst).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    value = int(angle) % 360
+    if value == 90:
+        vf = "transpose=1"
+    elif value == 180:
+        vf = "hflip,vflip"
+    elif value == 270:
+        vf = "transpose=2"
+    else:
+        raise MVDError("angle must be 90, 180 or 270")
+    run_ffmpeg(["-i", source, "-vf", vf, "-c:a", "copy", target], ffmpeg_location)
+    return target
+
+
+def detect_gpu_encoders(ffmpeg_location: Optional[str] = None) -> Dict[str, Optional[str]]:
+    """Ask ffmpeg for hardware H.264/HEVC encoders."""
+    binary = require_ffmpeg(ffmpeg_location)
+    try:
+        proc = subprocess.run(
+            [binary, "-hide_banner", "-encoders"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {"h264": None, "hevc": None}
+    text = proc.stdout or ""
+    h264 = next(
+        (name for name in ("h264_videotoolbox", "h264_nvenc", "h264_qsv", "h264_amf") if name in text),
+        None,
+    )
+    hevc = next(
+        (name for name in ("hevc_videotoolbox", "hevc_nvenc", "hevc_qsv", "hevc_amf") if name in text),
+        None,
+    )
+    return {"h264": h264, "hevc": hevc}
+
+
+def compress_video(
+    src: PathLike,
+    dst: PathLike,
+    crf: int = 28,
+    preset: str = "medium",
+    gpu: Optional[Union[bool, str]] = None,
+    ffmpeg_location: Optional[str] = None,
+) -> Path:
+    """Re-encode a video with a lower bitrate. *gpu* picks a hardware encoder."""
+    source = _check_src(src)
+    target = Path(dst).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not 0 <= int(crf) <= 51:
+        raise MVDError("crf must be between 0 and 51")
+    encoder: Optional[str] = None
+    codec = "hevc" if str(gpu).lower() in ("hevc", "h265", "hevc-nvenc") else "h264"
+    if gpu:
+        detected = detect_gpu_encoders(ffmpeg_location)
+        encoder = str(gpu) if gpu is not True and str(gpu) not in ("auto", "h264", "hevc") else detected.get(codec)
+        if not encoder:
+            raise MVDError("No hardware encoder was found. Try gpu without value after checking ffmpeg.")
+    args: List[object] = ["-i", source]
+    if encoder:
+        args += ["-c:v", encoder]
+        if "nvenc" in encoder:
+            args += ["-rc", "constqp", "-qp", str(int(crf))]
+        elif "videotoolbox" in encoder:
+            args += ["-q:v", str(int(crf))]
+        else:
+            args += ["-global_quality", str(int(crf))]
+    else:
+        args += ["-c:v", "libx264", "-crf", str(int(crf)), "-preset", preset]
+    args += ["-c:a", "aac", "-b:a", "128k", target]
+    run_ffmpeg(args, ffmpeg_location)
+    return target
+
+
+def concat_media(
+    files: Sequence[PathLike],
+    dst: PathLike,
+    ffmpeg_location: Optional[str] = None,
+) -> Path:
+    """Join files with the same codecs into one file (concatenate)."""
+    sources = [_check_src(item) for item in files]
+    if len(sources) < 2:
+        raise MVDError("concat needs at least two input files")
+    target = Path(dst).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    list_file = target.with_name(target.name + ".concat.txt")
+    lines = []
+    for item in sources:
+        escaped = str(item.resolve()).replace("'", "'\\''")
+        lines.append(f"file '{escaped}'")
+    list_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    try:
+        run_ffmpeg(
+            ["-f", "concat", "-safe", "0", "-i", list_file, "-c", "copy", target],
+            ffmpeg_location,
+        )
+    finally:
+        try:
+            list_file.unlink()
+        except OSError:
+            pass
+    return target
+
+
+def convert_media(
+    src: PathLike,
+    dst: PathLike,
+    ffmpeg_location: Optional[str] = None,
+) -> Path:
+    """Convert a file to the format given by the extension of *dst*."""
+    source = _check_src(src)
+    target = Path(dst).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.suffix.lower() == ".gif":
+        return make_gif(source, target, ffmpeg_location=ffmpeg_location)
+    run_ffmpeg(["-i", source, target], ffmpeg_location)
+    return target
+
+
 __all__ = [
     "require_ffmpeg",
     "run_ffmpeg",
@@ -290,4 +590,14 @@ __all__ = [
     "extract_audio",
     "merge_audio",
     "split_audio",
+    "burn_subtitles",
+    "remove_silence",
+    "convert_image",
+    "add_text",
+    "resize_video",
+    "rotate_video",
+    "detect_gpu_encoders",
+    "compress_video",
+    "concat_media",
+    "convert_media",
 ]

@@ -158,6 +158,19 @@ def ensure_dir(path: os.PathLike[str] | str) -> Path:
     return directory
 
 
+def scan_partial_files(directory: Union[str, os.PathLike[str]]) -> List[Path]:
+    """Return partial download files (``*.part``) in *directory*, newest first."""
+    root = Path(directory).expanduser()
+    if not root.is_dir():
+        return []
+    found: List[Path] = []
+    for path in root.glob("*.part"):
+        if path.is_file():
+            found.append(path)
+    found.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return found
+
+
 def video_format_selector(
     quality: str | int = "best",
     codec: Optional[str] = None,

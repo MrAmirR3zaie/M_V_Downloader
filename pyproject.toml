@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mv-downloader"
-version = "2.2.0"
+version = "2.3.0"
 description = "Download music, video, audio, subtitles, clips and thumbnails from YouTube and other yt-dlp supported sites."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -64,7 +64,8 @@ dev = [
     "ruff>=0.4",
 ]
 whisper = ["faster-whisper>=1.0"]
-docs = ["mkdocs>=1.5", "mkdocs-material>=9.0"]
+docs = ["mkdocs>=1.5", "mkdocs-material>=9.0", "mkdocs-static-i18n>=1.0"]
+app = ["pyinstaller>=6.0"]
 
 [project.urls]
 Homepage = "https://github.com/MrAmirR3zaie"

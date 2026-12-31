@@ -60,6 +60,13 @@ DEFAULT_MODULES = (
     "ffmpeg_tools.py",
     "i18n.py",
     "server.py",
+    "chunks.py",
+    "summarize.py",
+    "suggest.py",
+    "output.py",
+    "completion.py",
+    "vault.py",
+    "health.py",
 )
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", ".DS_Store", "*.egg-info")
 

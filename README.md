@@ -252,6 +252,48 @@ python tools/obfuscate.py --mode source --wheel
 - **Persian CLI messages**: `mv-downloader --lang fa ...` or `config set language fa`.
 - **CI and docs**: `.github/workflows/ci.yml`, `docs/` and `mkdocs.yml`.
 
+### New in 2.3.0
+
+- **Queue priority and time**: `queue add URL --priority 5 --at "2026-12-31 22:00:00"`.
+  Higher priority runs first; jobs wait for their time. `queue partial` shows unfinished
+  `*.part` files and their size, so you can see partial progress after closing the CLI.
+  `queue run` continues the same files (resume).
+- **Parallel parts over proxies**: `mv-downloader chunks URL --parts 4 --proxies "http://p1,http://p2"`
+  downloads a direct link in byte ranges with a different proxy per part. Library:
+  `dl.chunked(url, parts=4)` or `download_in_chunks(...)`.
+- **Temporary link renewal**: every retry starts a new yt-dlp extraction, so expired
+  signed links get a fresh URL.
+- **Automatic conversion**: `--convert-to mp3|mp4|...` converts the result with ffmpeg
+  after download. Library: `MVDownloader(convert_to="mp3")`.
+- **Clip modes**: `clip --mode audio|video|both` keeps only the sound or only the picture.
+- **Join files**: `mv-downloader concat out.mp4 part1.mp4 part2.mp4`.
+- **More ffmpeg edits**: `edit burn-subs --subs file.srt`, `edit remove-silence`,
+  `edit resize-image --width --height --quality`, `edit add-text --text` (fade-in),
+  `edit resize-video`, `edit rotate-video`, `edit compress --crf --preset --gpu`
+  (hardware encoder if available).
+- **Summaries and chapters**: `mv-downloader summarize URL` writes a short summary and a
+  chapter list from the subtitles. Library: `summarize_text`, `build_chapters`.
+- **Title and description help**: `mv-downloader suggest URL`.
+- **Translation fallback and memory**: `translate-subs` tries MyMemory, LibreTranslate and
+  Lingva in turn. `--memory` is not needed on the CLI: use
+  `translate_srt_file(..., service="auto", memory="memory.json")` in the library.
+- **Language detection and subtitle search**: `detect_language(text)` and
+  `mv-downloader search-subs "words" -d folder`.
+- **History search**: `mv-downloader history --search "song"`.
+- **Web UI upgrade**: live progress through WebSocket (`/ws`), queue controls, settings
+  editor (`GET/POST /api/config`), queue API and `/api/progress`.
+- **Shell completion**: `mv-downloader completion bash|zsh|fish`.
+- **Interactive format picker**: `mv-downloader pick URL` lists formats and asks for one.
+- **Encrypted cookie vault**: `mv-downloader vault save NAME cookies.txt`, `list`,
+  `export NAME --out cookies.txt`, `remove NAME`. Set `MVD_VAULT_PASSWORD`. Use the
+  cookies with `--cookiefile vault://NAME` on the CLI or `cookiefile="vault://NAME"` in
+  the library. Cookies are decrypted to a temporary file and removed after the download.
+- **Health and bug report**: `mv-downloader health`, `mv-downloader report-issue "Title" --error "..."`.
+- **Release automation**: `.github/workflows/publish.yml` (PyPI on tag),
+  `.github/workflows/build-apps.yml` (PyInstaller app for Linux, macOS, Windows),
+  `.github/workflows/docs.yml` (GitHub Pages).
+- **Docs online**: `docs/fa/index.md`, `docs/privacy.md`, `docs/legal.md` and `mkdocs.yml`.
+
 ### Common options added in 2.2.0
 
 `--dry-run`, `--no-progress`, `--max-filesize`, `--no-resume`, `--proxies`, `--user-agents`,
