@@ -137,10 +137,12 @@ def crop_video(
     target.parent.mkdir(parents=True, exist_ok=True)
     if int(width) <= 0 or int(height) <= 0:
         raise MVDError("width and height must be positive")
+    x_expr = "(iw-ow)/2" if str(x).lower() == "center" else x
+    y_expr = "(ih-oh)/2" if str(y).lower() == "center" else y
     run_ffmpeg(
         [
             "-i", source,
-            "-vf", f"crop={int(width)}:{int(height)}:{x}:{y}",
+            "-vf", f"crop={int(width)}:{int(height)}:{x_expr}:{y_expr}",
             "-c:a", "copy", target,
         ],
         ffmpeg_location,
@@ -223,7 +225,21 @@ def extract_audio(
     source = _check_src(src)
     target = Path(dst).expanduser()
     target.parent.mkdir(parents=True, exist_ok=True)
-    run_ffmpeg(["-i", source, "-vn", "-c:a", "copy", target], ffmpeg_location)
+    codecs = {
+        ".wav": "pcm_s16le",
+        ".flac": "flac",
+        ".aiff": "pcm_s16be",
+        ".aif": "pcm_s16be",
+        ".mp3": "libmp3lame",
+        ".m4a": "aac",
+        ".m4b": "aac",
+        ".aac": "aac",
+        ".ogg": "libvorbis",
+        ".oga": "libvorbis",
+        ".opus": "libopus",
+    }
+    codec = codecs.get(target.suffix.lower(), "copy")
+    run_ffmpeg(["-i", source, "-vn", "-c:a", codec, target], ffmpeg_location)
     return target
 
 
@@ -410,10 +426,93 @@ def add_text(
             parts.append(f"enable='gte(t,{start})'")
     if fade:
         parts.append(f"alpha='if(lt(t,{start}+0.5),(t-{start})/0.5,1)'")
-    run_ffmpeg(
-        ["-i", source, "-vf", "drawtext=" + ":".join(parts), "-c:a", "copy", target],
-        ffmpeg_location,
+    try:
+        run_ffmpeg(
+            ["-i", source, "-vf", "drawtext=" + ":".join(parts), "-c:a", "copy", target],
+            ffmpeg_location,
+        )
+    except MVDError as exc:
+        message = str(exc).lower()
+        if "filter not found" not in message and "no such filter" not in message:
+            raise
+        return _add_text_ass(
+            source, target, text, position, size, color, start, end, fade, ffmpeg_location
+        )
+    return target
+
+
+def _ass_color(color: str) -> str:
+    names = {
+        "white": "&H00FFFFFF",
+        "black": "&H00000000",
+        "red": "&H000000FF",
+        "green": "&H0000FF00",
+        "yellow": "&H0000FFFF",
+        "blue": "&H00FF0000",
+        "cyan": "&H00FFFF00",
+        "magenta": "&H00FF00FF",
+    }
+    value = str(color or "white").strip().lower()
+    if value in names:
+        return names[value]
+    if len(value) == 7 and value.startswith("#"):
+        try:
+            r, g, b = value[1:3], value[3:5], value[5:7]
+            return f"&H00{b}{g}{r}".upper()
+        except ValueError:
+            pass
+    return names["white"]
+
+
+def _ass_time(seconds: float) -> str:
+    total = max(0.0, float(seconds))
+    hours = int(total // 3600)
+    minutes = int((total % 3600) // 60)
+    secs = total % 60
+    return f"{hours}:{minutes:02d}:{secs:05.2f}"
+
+
+def _add_text_ass(
+    source: Path,
+    target: Path,
+    text: str,
+    position: str,
+    size: int,
+    color: str,
+    start: float,
+    end: Optional[float],
+    fade: bool,
+    ffmpeg_location: Optional[str],
+) -> Path:
+    """Fallback for ffmpeg builds without the drawtext filter (uses libass)."""
+    alignment = {"top": 8, "center": 5}.get(str(position).lower(), 2)
+    body = str(text).replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+    body = body.replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N")
+    if fade:
+        body = "{\\fad(500,0)}" + body
+    end_time = _ass_time(end if end is not None else 359999.0)
+    ass = (
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
+        "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
+        "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        f"Style: Default,Arial,{int(size)},{_ass_color(color)},&H000000FF,&H00000000,"
+        f"&H80000000,0,0,0,0,100,100,0,0,1,2,0,{alignment},20,20,40,1\n\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        f"Dialogue: 0,{_ass_time(start)},{end_time},Default,,0,0,0,,{body}\n"
     )
+    ass_path = target.parent / f".mvd_text_{target.stem}.ass"
+    ass_path.write_text(ass, encoding="utf-8")
+    try:
+        vf = f"subtitles='{_escape_filter_path(ass_path)}'"
+        run_ffmpeg(["-i", source, "-vf", vf, "-c:a", "copy", target], ffmpeg_location)
+    finally:
+        try:
+            ass_path.unlink()
+        except OSError:
+            pass
     return target
 
 

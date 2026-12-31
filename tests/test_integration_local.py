@@ -72,6 +72,7 @@ def fake_ffmpeg_binary(tmp_path, monkeypatch):
     return script
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="fake ffmpeg is a POSIX shell script")
 def test_fake_ffmpeg_is_detected_and_runs(fake_ffmpeg_binary, tmp_path):
     assert utils.find_ffmpeg() == str(fake_ffmpeg_binary)
     assert utils.check_ffmpeg() is True

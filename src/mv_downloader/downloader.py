@@ -1459,6 +1459,12 @@ class MVDownloader:
             return opts
 
         result = self._download_media(url, MediaType.SUBTITLES, factory, output_dir=output_dir)
+        if not result.ok and result.error and "output file was not found" in result.error:
+            result.error = (
+                "No subtitles are available for the requested languages "
+                f"({', '.join(langs)})."
+            )
+            return self._finish_extra(result)
         if result.ok and result.path:
             # Ensure the path points to a subtitle file when possible.
             subs = sorted(

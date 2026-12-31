@@ -160,7 +160,7 @@ def test_ffmpeg_crop_watermark_audio(fake_ffmpeg):
     audio.write_bytes(b"a")
 
     ffmpeg_tools.crop_video(src, tmp / "crop.mp4", 640, 360)
-    assert "crop=640:360:center:center" in " ".join(calls[-1])
+    assert "crop=640:360:(iw-ow)/2:(ih-oh)/2" in " ".join(calls[-1])
 
     ffmpeg_tools.add_watermark(src, logo, tmp / "wm.mp4", position="top-left", opacity=0.5)
     joined = " ".join(calls[-1])

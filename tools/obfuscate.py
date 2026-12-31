@@ -14,7 +14,8 @@ Usage:
 Notes:
     * Marshal bytecode is tied to the Python version that runs this script.
       Build the protected wheel with the oldest Python you want to support
-      (for example Python 3.9) when you use ``--mode marshal``.
+      (for example Python 3.10) when you use ``--mode marshal``. For PyPI use
+      ``--mode source`` so one wheel works on every Python version.
     * Keep the readable source tree as the master copy. Publish wheels built
       from ``build/obfuscated`` and keep the source distribution for yourself.
     * Obfuscation raises the cost of copying code. It is not a security
@@ -195,7 +196,7 @@ import sys as _sys
 import zlib as _zlib
 
 if _sys.version_info < (3, 9):  # pragma: no cover
-    raise RuntimeError("mv-downloader needs Python 3.9 or newer")
+    raise RuntimeError("mv-downloader needs Python 3.10 or newer")
 
 _BLOB = (
 {format_blob_lines(blob)}
@@ -275,7 +276,6 @@ def build_wheel(staging: Path) -> Path:
         "-m",
         "build",
         "--wheel",
-        "--no-isolation",
         "--outdir",
         str(dist),
         str(staging),

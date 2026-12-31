@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import io
 import json
+import os
 import socket
 import sys
 import threading
@@ -340,15 +341,22 @@ def fake_ffmpeg(monkeypatch, tmp_path):
     return calls, src, tmp_path
 
 
+def test_escape_filter_path_windows_drive():
+    assert ffmpeg_tools._escape_filter_path(Path("C:/tmp/s:1.srt")) == "C\\:/tmp/s\\:1.srt"
+
+
 def test_ffmpeg_burn_silence_image_text(fake_ffmpeg):
     calls, src, tmp = fake_ffmpeg
-    srt = tmp / "s:1.srt"
+    name = "sub.srt" if os.name == "nt" else "s:1.srt"
+    srt = tmp / name
     srt.write_text("x", encoding="utf-8")
 
     out = ffmpeg_tools.burn_subtitles(src, srt, tmp / "burn.mp4", force_style="FontSize=24")
     assert out == tmp / "burn.mp4"
     joined = " ".join(calls[-1])
-    assert "subtitles=" in joined and "s\\:1.srt" in joined and "FontSize=24" in joined
+    assert "subtitles=" in joined and "FontSize=24" in joined
+    if os.name != "nt":
+        assert "s\\:1.srt" in joined
 
     ffmpeg_tools.remove_silence(src, tmp / "clean.mp3", threshold_db=-40, min_duration=0.8)
     joined = " ".join(calls[-1])
@@ -377,6 +385,26 @@ def test_ffmpeg_burn_silence_image_text(fake_ffmpeg):
         ffmpeg_tools.add_text(src, tmp / "x.mp4", "hi", start=5, end=2)
     with pytest.raises(MVDError):
         ffmpeg_tools.add_text(src, tmp / "x.mp4", "hi", start=-1)
+
+
+def test_add_text_falls_back_to_ass_when_drawtext_missing(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_run(args, ffmpeg_location=None, timeout=None):
+        calls.append([str(a) for a in args])
+        if "drawtext=" in " ".join(str(a) for a in args):
+            raise ffmpeg_tools.MVDError("ffmpeg failed: Error opening output files: Filter not found")
+        return mock.MagicMock(returncode=0)
+
+    monkeypatch.setattr(ffmpeg_tools, "run_ffmpeg", fake_run)
+    src = tmp_path / "in.mp4"
+    src.write_bytes(b"v")
+    out = ffmpeg_tools.add_text(src, tmp_path / "titled.mp4", "Hello", size=30, start=1, end=3)
+    assert out == tmp_path / "titled.mp4"
+    assert len(calls) == 2
+    joined = " ".join(calls[-1])
+    assert "subtitles=" in joined and ".mvd_text_titled.ass" in joined
+    assert not (tmp_path / ".mvd_text_titled.ass").exists()
 
 
 def test_ffmpeg_resize_rotate_compress_concat_convert(fake_ffmpeg, monkeypatch):
