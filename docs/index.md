@@ -33,6 +33,14 @@ mediavault gui
 mediavault serve --host 127.0.0.1 --port 8765
 ```
 
+## New in 3.0.1
+
+- Parallel queue run (`queue run -j 4`), per-job speed limit (`queue add --rate-limit`)
+- Queue time window (`queue run --window`), automatic retry (`--max-attempts`) and
+  power off after the queue (`--shutdown`)
+- REST queue run accepts `concurrency` and `max_attempts`
+- Windows time zone fix (`tzdata` dependency)
+
 ## New in 3.0.0
 
 - SQLite database, media library and `db`/`library` commands

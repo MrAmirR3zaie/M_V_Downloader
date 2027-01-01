@@ -149,7 +149,7 @@ from .vault import CookieVault, default_vault_path
 from .webhook import WebhookSender, sign_body, verify_signature
 from .workers import WorkerClient, WorkerQueue, register_worker
 
-__version__ = "3.0.0"
+__version__ = "3.0.1"
 
 # Stop the package when the author identity was edited out.
 verify_branding(raise_on_error=True)

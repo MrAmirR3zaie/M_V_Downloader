@@ -209,7 +209,7 @@ def openapi_schema(rate_limit: int = 0) -> Dict[str, Any]:
         "/api/downloads/{id}/cancel": {"post": {"summary": "Cancel one background download", "parameters": path_param(), "responses": {"200": response("Cancelling", obj)}}},
         "/api/queue": {"get": {"summary": "List queue jobs (limit, offset)", "responses": {"200": response("Queue items", obj)}}},
         "/api/queue/add": {"post": {"summary": "Add URLs to the queue", "requestBody": {"required": True, "content": {"application/json": {"schema": obj}}}, "responses": {"200": response("Added", obj), "400": response("Bad input")}}},
-        "/api/queue/run": {"post": {"summary": "Run due queue jobs", "responses": {"200": response("Results", obj)}}},
+        "/api/queue/run": {"post": {"summary": "Run due queue jobs (limit, concurrency, max_attempts, retry_failed)", "responses": {"200": response("Results", obj)}}},
         "/api/queue/clear": {"post": {"summary": "Remove finished queue jobs", "responses": {"200": response("Removed", obj)}}},
         "/api/queue/retry": {"post": {"summary": "Move failed jobs back to pending", "responses": {"200": response("Reset", obj)}}},
         "/api/queue/{id}": {"delete": {"summary": "Remove one queue job", "parameters": path_param(), "responses": {"200": response("Removed"), "404": response("Not found")}}},
@@ -1392,11 +1392,16 @@ def create_server(
                 config.update(updates)
                 db = get_db()
                 if db is not None:
-                    for key in ("schedule_enabled", "schedule_windows", "schedule_timezone", "queue_concurrency"):
+                    for key in (
+                        "schedule_enabled", "schedule_windows", "schedule_timezone",
+                        "queue_concurrency", "queue_window", "queue_max_attempts",
+                    ):
                         if key in updates:
                             db.set_setting(key, updates[key])
                     if state.get("scheduler") is not None and any(
-                        key in updates for key in ("schedule_enabled", "schedule_windows", "schedule_timezone", "queue_concurrency")
+                        key in updates for key in (
+                            "schedule_enabled", "schedule_windows", "schedule_timezone", "queue_concurrency"
+                        )
                     ):
                         state["scheduler"] = None
                 self._json(200, {"ok": True, "config": config.as_dict()})
@@ -1419,7 +1424,10 @@ def create_server(
                 queue = get_queue()
                 media_type = payload.get("media_type") or payload.get("type") or "video"
                 kwargs: Dict[str, Any] = {}
-                for src, dst in (("format", "fmt"), ("quality", "quality"), ("output_dir", "output_dir")):
+                for src, dst in (
+                    ("format", "fmt"), ("quality", "quality"), ("output_dir", "output_dir"),
+                    ("speed_limit", "rate_limit"), ("rate_limit", "rate_limit"),
+                ):
                     if payload.get(src) not in (None, ""):
                         kwargs[dst] = payload[src]
                 try:
@@ -1445,11 +1453,23 @@ def create_server(
                 dl = get_downloader()
                 limit = payload.get("limit")
                 try:
-                    results = queue.run(
-                        dl,
-                        limit=int(limit) if limit is not None else None,
-                        retry_failed=bool(payload.get("retry_failed")),
-                    )
+                    max_attempts = int(payload.get("max_attempts") or 0) or None
+                    concurrency = int(payload.get("concurrency") or payload.get("jobs") or 0)
+                    if concurrency > 1 and state.get("factory") is not None:
+                        results = queue.run_parallel(
+                            state["factory"],
+                            limit=int(limit) if limit is not None else None,
+                            concurrency=concurrency,
+                            retry_failed=bool(payload.get("retry_failed")),
+                            max_attempts=max_attempts,
+                        )
+                    else:
+                        results = queue.run(
+                            dl,
+                            limit=int(limit) if limit is not None else None,
+                            retry_failed=bool(payload.get("retry_failed")),
+                            max_attempts=max_attempts,
+                        )
                 except Exception as exc:
                     self._error(500, str(exc), "server_error")
                     return

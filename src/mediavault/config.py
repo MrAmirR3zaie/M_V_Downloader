@@ -62,6 +62,8 @@ DEFAULTS: Dict[str, Any] = {
     "schedule_windows": [],
     "schedule_timezone": None,
     "queue_concurrency": 1,
+    "queue_window": None,
+    "queue_max_attempts": 1,
     "backup_retention": 7,
     "backup_frequency": "daily",
     "allow_registration": False,

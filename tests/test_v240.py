@@ -766,7 +766,7 @@ def test_self_update_check_and_rollback(tmp_path):
     from mediavault import updater
 
     current = updater.installed_mediavault_version()
-    assert current == "3.0.0"
+    assert current == "3.0.1"
 
     with mock.patch.object(updater, "latest_pypi_version", return_value="9.9.9"):
         info = updater.check_mediavault_update()
@@ -1212,4 +1212,4 @@ def test_doctor_and_exported_api_surface():
         "disable_autostart",
     ):
         assert hasattr(mediavault, name), f"missing export {name}"
-    assert mediavault.__version__ == "3.0.0"
+    assert mediavault.__version__ == "3.0.1"

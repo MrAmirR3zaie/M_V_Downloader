@@ -1,5 +1,26 @@
 # Release notes
 
+## 3.0.1
+
+### New features
+
+- **Queue download upgrades**:
+  - Parallel queue runs from the CLI: `queue run -j 4` (default from `queue_concurrency`).
+  - Per-job speed limit: `queue add URL --rate-limit 2M` (also `speed_limit` in `POST /api/queue/add`).
+  - Queue time window: `queue run --window "23:00-06:00"` or config `queue_window`; jobs do
+    not start outside the window.
+  - Automatic retry in one run: `queue run --max-attempts 3` or config `queue_max_attempts`;
+    failed jobs return to pending until they reach the limit.
+  - Power off after the queue finishes: `queue run --shutdown` (Windows, macOS, Linux).
+  - REST API `POST /api/queue/run` accepts `concurrency`, `max_attempts` and `retry_failed`.
+- **Windows fix**: added `tzdata` as a Windows dependency and a UTC fallback in `resolve_tz`,
+  so time zones work on Windows (fixes CI failures).
+
+### Notes
+
+- `--shutdown` turns the computer off only after the queue runs at least one job. It is off
+  by default and not stored in the config.
+
 ## 3.0.0
 
 ### New features

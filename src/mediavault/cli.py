@@ -260,6 +260,10 @@ def build_parser() -> argparse.ArgumentParser:
     queue.add_argument("--retry-failed", action="store_true", help="Retry failed jobs in 'run'.")
     queue.add_argument("--all", action="store_true", help="With 'clear', also remove pending jobs.")
     queue.add_argument("--id", help="Job id for 'remove'.")
+    queue.add_argument("-j", "--jobs", type=int, default=None, help="Parallel jobs for 'run' (default: from config).")
+    queue.add_argument("--max-attempts", type=int, default=None, help="Try a failed job this many times in one 'run'.")
+    queue.add_argument("--window", help="Only run inside this time range, e.g. 23:00-06:00.")
+    queue.add_argument("--shutdown", action="store_true", help="Turn off the computer when the queue finishes.")
     _add_common_options(queue)
 
     edit = sub.add_parser("edit", help="Edit a local media file with ffmpeg.")
@@ -830,7 +834,7 @@ def _run_queue(args: argparse.Namespace, config: Optional[Config], lang: str) ->
         if not args.urls:
             raise MVDError("queue add needs at least one URL")
         media_type = MediaType("music" if args.type == "audio" else args.type)
-        kwargs: Dict[str, Any] = {}
+        kwargs: Dict[str, Any] = {}  # per-job options
         if args.format:
             kwargs["fmt"] = args.format
         if args.quality:
@@ -839,6 +843,8 @@ def _run_queue(args: argparse.Namespace, config: Optional[Config], lang: str) ->
             kwargs["output_dir"] = args.output_dir
         if getattr(args, "no_metadata", False):
             kwargs["metadata"] = False
+        if getattr(args, "rate_limit", None):
+            kwargs["rate_limit"] = args.rate_limit
         added = [
             queue.add(
                 url,
@@ -895,6 +901,17 @@ def _run_queue(args: argparse.Namespace, config: Optional[Config], lang: str) ->
         print(f"Reset {count} failed job(s).")
         return 0
     # run
+    from .queue import queue_window_open, shutdown_computer
+
+    window = getattr(args, "window", None) or _cfg(config, "queue_window")
+    if window:
+        try:
+            open_now = queue_window_open(window)
+        except ValueError as exc:
+            raise MVDError(str(exc)) from exc
+        if not open_now:
+            print(f"Outside the queue time window ({window}). Nothing was run.")
+            return 0
     if args.retry_failed:
         queue.retry_failed()
     if not queue.ordered_pending():
@@ -904,9 +921,33 @@ def _run_queue(args: argparse.Namespace, config: Optional[Config], lang: str) ->
         else:
             print(tr(lang, "queue_empty"))
         return 0
-    dl = _make_downloader(args, config)
-    results = queue.run(dl, limit=args.limit)
-    return _print_results(results, getattr(args, "json", False), lang)
+    max_attempts = getattr(args, "max_attempts", None)
+    if max_attempts is None:
+        max_attempts = _cfg(config, "queue_max_attempts", 1)
+    max_attempts = max(1, int(max_attempts or 1))
+    jobs = getattr(args, "jobs", None)
+    if jobs is None:
+        jobs = _cfg(config, "queue_concurrency", 1)
+    jobs = max(1, int(jobs or 1))
+    if jobs > 1:
+        results = queue.run_parallel(
+            lambda: _make_downloader(args, config),
+            limit=args.limit,
+            concurrency=jobs,
+            max_attempts=max_attempts,
+        )
+    else:
+        dl = _make_downloader(args, config)
+        results = queue.run(dl, limit=args.limit, max_attempts=max_attempts)
+    code = _print_results(results, getattr(args, "json", False), lang)
+    if getattr(args, "shutdown", False) and results:
+        status = shutdown_computer()
+        if status.get("ok"):
+            print("Shutdown requested.")
+        else:
+            print(f"Shutdown failed: {status.get('error') or status.get('returncode')}", file=sys.stderr)
+            return 1
+    return code
 
 
 def _run_vault(args: argparse.Namespace) -> int:

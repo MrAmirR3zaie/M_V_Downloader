@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -26,6 +29,52 @@ FAILED = "failed"
 def default_queue_path() -> Path:
     """Return the default queue file next to the config file."""
     return default_config_path().parent / "queue.json"
+
+
+def shutdown_command(platform: Optional[str] = None) -> List[str]:
+    """Return the platform command that turns the computer off."""
+    system = str(platform or sys.platform).lower()
+    if system.startswith("win") or system == "nt":
+        return ["shutdown", "/s", "/t", "0"]
+    if system == "darwin":
+        return ["osascript", "-e", 'tell application "System Events" to shut down']
+    if shutil.which("systemctl"):
+        return ["systemctl", "poweroff"]
+    return ["shutdown", "-h", "now"]
+
+
+def shutdown_computer(platform: Optional[str] = None, runner: Any = None) -> Dict[str, Any]:
+    """Turn the computer off. *runner* can be replaced in tests."""
+    command = shutdown_command(platform)
+    run = runner or subprocess.run
+    try:
+        completed = run(command, check=False)
+    except OSError as exc:
+        return {"ok": False, "command": command, "error": str(exc)}
+    code = int(getattr(completed, "returncode", 0) or 0)
+    return {"ok": code == 0, "command": command, "returncode": code}
+
+
+def queue_window_open(window: Optional[str], now: Optional[Any] = None) -> bool:
+    """Return True when *window* (``HH:MM-HH:MM``) is empty or contains *now*."""
+    if not window:
+        return True
+    from .scheduler import is_within, parse_window
+
+    try:
+        parsed = parse_window(str(window).strip())
+    except ValueError as exc:
+        raise ValueError(f"Invalid queue window {window!r}: {exc}") from exc
+    return bool(is_within([parsed], now))
+
+
+def _download_kwargs(job: Dict[str, Any]) -> Dict[str, Any]:
+    """Job kwargs with ``rate_limit`` mapped to the yt-dlp ``ratelimit`` key."""
+    kwargs = dict(job.get("kwargs") or {})
+    rate = kwargs.pop("rate_limit", None)
+    if rate:
+        kwargs.setdefault("ratelimit", str(rate))
+    return kwargs
 
 
 class DownloadQueue:
@@ -151,11 +200,14 @@ class DownloadQueue:
             for item in self._items:
                 if item.get("url") == text and item.get("media_type") == mt:
                     return dict(item)
+            payload_kwargs = dict(kwargs)
+            if payload_kwargs.get("rate_limit"):
+                payload_kwargs["rate_limit"] = str(payload_kwargs["rate_limit"])
             item = {
                 "id": uuid.uuid4().hex[:12],
                 "url": text,
                 "media_type": mt,
-                "kwargs": dict(kwargs),
+                "kwargs": payload_kwargs,
                 "priority": int(priority or 0),
                 "scheduled_for": scheduled_for,
                 "status": PENDING,
@@ -294,12 +346,52 @@ class DownloadQueue:
                     stored["finished_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
         self.save()
 
+    def _run_job(
+        self, downloader: Any, job: Dict[str, Any], count_attempt: bool = True
+    ) -> DownloadResult:
+        """Run one claimed job once and store the result."""
+        job_id = job["id"]
+        media_type = MediaType(job.get("media_type", "video"))
+        with self._lock:
+            for stored in self._items:
+                if stored.get("id") == job_id:
+                    stored["status"] = RUNNING
+                    if count_attempt:
+                        stored["attempts"] = int(stored.get("attempts") or 0) + 1
+        self.save()
+        try:
+            result = downloader.download(
+                job["url"], media_type=media_type, **_download_kwargs(job)
+            )
+        except Exception as exc:  # keep the queue usable after unexpected errors
+            result = DownloadResult(url=job["url"], ok=False, error=str(exc), media_type=media_type)
+        self._finish(job_id, result)
+        return result
+
+    def _requeue_if_retryable(self, job_id: str, max_attempts: int) -> bool:
+        """Put a failed job back to pending when it has attempts left."""
+        if int(max_attempts or 1) < 2:
+            return False
+        retry = False
+        with self._lock:
+            for stored in self._items:
+                if stored.get("id") == job_id and stored.get("status") == FAILED:
+                    if int(stored.get("attempts") or 0) < int(max_attempts):
+                        stored["status"] = PENDING
+                        stored["error"] = None
+                        stored["finished_at"] = None
+                        retry = True
+                    break
+        if retry:
+            self.save()
+        return retry
     def run_parallel(
         self,
         downloader_factory: Callable[[], Any],
         limit: Optional[int] = None,
         concurrency: int = 2,
         retry_failed: bool = False,
+        max_attempts: Optional[int] = None,
     ) -> List[DownloadResult]:
         """Run due jobs with several workers.  Each job needs its own downloader."""
         from concurrent.futures import ThreadPoolExecutor
@@ -307,6 +399,7 @@ class DownloadQueue:
         if retry_failed:
             self.retry_failed()
         worker_count = max(1, int(concurrency or 1))
+        attempts_allowed = max(1, int(max_attempts or 1))
         max_jobs = len(self.ordered_pending()) if limit is None else max(0, int(limit))
         if max_jobs == 0:
             return []
@@ -325,19 +418,22 @@ class DownloadQueue:
                     max_jobs -= 1
                 try:
                     downloader = downloader_factory()
-                    result = downloader.download(
-                        job["url"],
-                        media_type=MediaType(job.get("media_type", "video")),
-                        **dict(job.get("kwargs") or {}),
-                    )
                 except Exception as exc:
                     result = DownloadResult(
-                        url=job["url"],
-                        ok=False,
-                        error=str(exc),
+                        url=job["url"], ok=False, error=str(exc),
                         media_type=MediaType(job.get("media_type", "video")),
                     )
-                self._finish(job["id"], result)
+                    self._finish(job["id"], result)
+                    with results_lock:
+                        results.append(result)
+                    continue
+                # _claim_next already counted the first attempt.
+                claimed = int(job.get("attempts") or 0)
+                remaining = max(1, attempts_allowed - max(0, claimed - 1))
+                for _attempt in range(remaining):
+                    result = self._run_job(downloader, job, count_attempt=_attempt > 0)
+                    if result.ok:
+                        break
                 with results_lock:
                     results.append(result)
 
@@ -354,49 +450,48 @@ class DownloadQueue:
         retry_failed: bool = False,
         stop_on_error: bool = False,
         on_result: Optional[Callable[[Dict[str, Any], DownloadResult], None]] = None,
+        max_attempts: Optional[int] = None,
     ) -> List[DownloadResult]:
-        """Run pending jobs (and failed jobs when *retry_failed* is True)."""
+        """Run pending jobs (and failed jobs when *retry_failed* is True).
+
+        With *max_attempts* above 1 a failed job goes back to pending and is
+        tried again until it reaches the attempt limit.
+        """
         if retry_failed:
             self.retry_failed()
+        attempts_allowed = max(1, int(max_attempts or 1))
         results: List[DownloadResult] = []
         jobs = self.ordered_pending()
         if limit is not None and limit >= 0:
             jobs = jobs[: int(limit)]
-        for job in jobs:
-            job_id = job["id"]
-            with self._lock:
-                for stored in self._items:
-                    if stored.get("id") == job_id:
-                        stored["status"] = RUNNING
-                        stored["attempts"] = int(stored.get("attempts") or 0) + 1
-            self.save()
-            try:
-                result = downloader.download(
-                    job["url"],
-                    media_type=MediaType(job.get("media_type", "video")),
-                    **dict(job.get("kwargs") or {}),
-                )
-            except Exception as exc:  # keep the queue usable after unexpected errors
-                result = DownloadResult(
-                    url=job["url"],
-                    ok=False,
-                    error=str(exc),
-                    media_type=MediaType(job.get("media_type", "video")),
-                )
-            results.append(result)
-            with self._lock:
-                for stored in self._items:
-                    if stored.get("id") == job_id:
-                        stored["status"] = DONE if result.ok else FAILED
-                        stored["path"] = str(result.path) if result.path else None
-                        stored["error"] = result.error
-                        stored["finished_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-            self.save()
-            if on_result:
-                on_result(job, result)
-            if stop_on_error and not result.ok:
-                break
+        queue_ids = [job["id"] for job in jobs]
+        while queue_ids:
+            retry_ids: List[str] = []
+            for job_id in queue_ids:
+                job = self.get(job_id)
+                if not job or job.get("status") != PENDING:
+                    continue
+                result = self._run_job(downloader, job)
+                results.append(result)
+                if on_result:
+                    on_result(job, result)
+                if not result.ok:
+                    if stop_on_error:
+                        return results
+                    if self._requeue_if_retryable(job_id, attempts_allowed):
+                        retry_ids.append(job_id)
+            queue_ids = retry_ids
         return results
 
 
-__all__ = ["DownloadQueue", "default_queue_path", "PENDING", "RUNNING", "DONE", "FAILED"]
+__all__ = [
+    "DownloadQueue",
+    "default_queue_path",
+    "queue_window_open",
+    "shutdown_command",
+    "shutdown_computer",
+    "PENDING",
+    "RUNNING",
+    "DONE",
+    "FAILED",
+]

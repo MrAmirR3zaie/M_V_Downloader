@@ -246,6 +246,22 @@ python tools/obfuscate.py --mode source --wheel
 - Publish wheels from `dist/` after building from the protected staging folder. Keep the
   readable source tree for maintenance and for source distributions.
 
+## New in 3.0.1
+
+- **Parallel queue run**: `mediavault queue run -j 4` uses several workers (default from
+  `queue_concurrency`).
+- **Per-job speed limit**: `mediavault queue add URL --rate-limit 2M` keeps the limit with
+  the job. REST: `POST /api/queue/add` with `speed_limit`.
+- **Queue time window**: `mediavault queue run --window "23:00-06:00"` or config
+  `queue_window`. Jobs do not start outside the window.
+- **Automatic retry**: `mediavault queue run --max-attempts 3` (or config
+  `queue_max_attempts`) retries failed jobs until the limit.
+- **Power off after the queue**: `mediavault queue run --shutdown` turns off the computer
+  when the queue finishes on Windows, macOS or Linux.
+- **REST API**: `POST /api/queue/run` accepts `concurrency`, `max_attempts` and `retry_failed`.
+- **Windows fix**: `tzdata` is installed on Windows and UTC time zones work without a
+  system time zone database.
+
 ## New in 3.0.0
 
 - **SQLite library and database**: `mediavault db init`, `migrate`, `backup`, `restore`;

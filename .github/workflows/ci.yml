@@ -32,7 +32,7 @@ jobs:
         if: matrix.os == 'ubuntu-22.04' && matrix.python-version == '3.12'
         run: |
           python -m pip install "cryptography>=42"
-          python -m pytest tests/test_v240.py tests/test_v300.py tests/test_media_ffmpeg.py tests/test_gui_helpers.py
+          python -m pytest tests/test_v240.py tests/test_v300.py tests/test_v301.py tests/test_media_ffmpeg.py tests/test_gui_helpers.py
       - name: Build protected wheel
         run: python tools/obfuscate.py --mode source --wheel
       - name: Check wheel metadata

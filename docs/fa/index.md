@@ -49,6 +49,16 @@ mediavault serve --host 127.0.0.1 --port 8765 --api-key SECRET
 mediavault --lang fa video "URL" --dry-run
 ```
 
+## قابلیت‌های نسخه 3.0.1
+
+- اجرای موازی صف با `mediavault queue run -j 4`
+- محدودیت سرعت برای هر کار: `mediavault queue add URL --rate-limit 2M`
+- پنجره زمانی صف: `mediavault queue run --window "23:00-06:00"` یا تنظیم `queue_window`
+- تلاش خودکار مجدد در یک اجرا: `mediavault queue run --max-attempts 3` یا `queue_max_attempts`
+- خاموش کردن سیستم پس از پایان صف: `mediavault queue run --shutdown`
+- API صف: `POST /api/queue/run` با `concurrency` و `max_attempts`؛ `POST /api/queue/add` با `speed_limit`
+- رفع خطای منطقه زمانی در ویندوز (بسته `tzdata` و پشتیبانی UTC)
+
 ## قابلیت‌های نسخه 3.0.0
 
 - پایگاه داده SQLite و کتابخانه رسانه با اسکن، جستجو، کاور، تغییر نام و حذف
