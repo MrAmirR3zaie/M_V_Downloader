@@ -1,0 +1,1477 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Download music, video, audio and subtitles with yt-dlp.">
+      
+      
+      
+        <link rel="canonical" href="https://github.com/MrAmirR3zaie/M_V_Downloader/library/">
+      
+      
+        <link rel="prev" href="../phase2/">
+      
+      
+        <link rel="next" href="../rest-api/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Library and async API - MediaVault</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#library-and-async-api" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="MediaVault" class="md-header__button md-logo" aria-label="MediaVault" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            MediaVault
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Library and async API
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/MrAmirR3zaie/M_V_Downloader" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="MediaVault" class="md-nav__button md-logo" aria-label="MediaVault" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    MediaVault
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/MrAmirR3zaie/M_V_Downloader" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick start
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Desktop window
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../phase2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dashboard and 3.0 features
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Library and async API
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Library and async API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#sync-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sync API
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#async-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Async API
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#events" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Events
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#webhooks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Webhooks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#retry-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Retry policy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#subtitles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Subtitles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#rss-and-podcast" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        RSS and podcast
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#playlist-and-channel-sync" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Playlist and channel sync
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#storage-manager" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Storage manager
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#encryption" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Encryption
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cloud-backup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cloud backup
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#conversion-presets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Conversion presets
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ffmpeg-helpers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ffmpeg helpers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#autostart" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Autostart
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#configuration-export-and-import" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Configuration export and import
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rest-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    REST API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../docker/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Docker
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../developer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Developer guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Old API reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../privacy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Privacy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../legal/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Legal
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fa/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    فارسی
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#sync-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sync API
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#async-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Async API
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#events" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Events
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#webhooks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Webhooks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#retry-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Retry policy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#subtitles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Subtitles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#rss-and-podcast" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        RSS and podcast
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#playlist-and-channel-sync" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Playlist and channel sync
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#storage-manager" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Storage manager
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#encryption" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Encryption
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cloud-backup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cloud backup
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#conversion-presets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Conversion presets
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ffmpeg-helpers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ffmpeg helpers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#autostart" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Autostart
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#configuration-export-and-import" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Configuration export and import
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="library-and-async-api">Library and async API</h1>
+<h2 id="sync-api">Sync API</h2>
+<pre><code class="language-python">from mediavault import MVDownloader
+
+dl = MVDownloader(output_dir=&quot;downloads&quot;, quality_profile=&quot;iphone&quot;, retry_base_delay=0.5)
+result = dl.video(&quot;https://www.youtube.com/watch?v=XXXX&quot;)
+print(result.ok, result.path)
+</code></pre>
+<p>New constructor options in 2.4.0:</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>events</code></td>
+<td>An <code>EventBus</code> for download events</td>
+</tr>
+<tr>
+<td><code>webhook</code></td>
+<td><code>WebhookSender</code> or dict with <code>url</code>, <code>secret</code>, <code>timeout</code>, <code>max_attempts</code></td>
+</tr>
+<tr>
+<td><code>retry_policy</code></td>
+<td>A <code>RetryPolicy</code> (overrides <code>retries</code> and delays)</td>
+</tr>
+<tr>
+<td><code>retry_base_delay</code>, <code>retry_max_delay</code></td>
+<td>Backoff delays in seconds</td>
+</tr>
+<tr>
+<td><code>quality_profile</code></td>
+<td>Smart quality profile name</td>
+</tr>
+<tr>
+<td><code>quality_overrides</code></td>
+<td>Dict that changes profile fields for this downloader</td>
+</tr>
+</tbody>
+</table>
+<p>Download control: <code>dl.pause()</code>, <code>dl.resume()</code>, <code>dl.is_paused()</code>, <code>dl.cancel()</code>, <code>dl.on(event, handler)</code>.</p>
+<h2 id="async-api">Async API</h2>
+<p><code>AsyncMVDownloader</code> runs blocking work in worker threads, so an asyncio loop does not block.</p>
+<pre><code class="language-python">import asyncio
+from mediavault import AsyncMVDownloader
+
+async def main():
+    async with AsyncMVDownloader(output_dir=&quot;downloads&quot;) as dl:
+        result = await dl.music(&quot;https://www.youtube.com/watch?v=XXXX&quot;)
+        print(result.ok)
+        results = await dl.parallel(
+            [&quot;https://www.youtube.com/watch?v=A&quot;, &quot;https://www.youtube.com/watch?v=B&quot;],
+            max_workers=2,
+        )
+
+asyncio.run(main())
+</code></pre>
+<p>Every download method of <code>MVDownloader</code> has an async version: <code>download</code>, <code>music</code>, <code>audio</code>,
+<code>video</code>, <code>playlist</code>, <code>channel</code>, <code>subtitles</code>, <code>preview</code>, <code>clip</code>, <code>gif</code>, <code>chapters</code>,
+<code>translated_subtitles</code>, <code>thumbnail</code>, <code>live</code>, <code>batch</code>, <code>schedule</code>, <code>info</code>, <code>formats</code>,
+<code>search</code>, <code>lyrics</code>, <code>comments</code>, <code>summary</code>, <code>suggest</code>, <code>chunked</code>, <code>parallel</code>.</p>
+<p>If an asyncio task is cancelled, the wrapped downloader is cancelled too. <code>iter_progress()</code>
+yields throttled progress and stops when the download ends.</p>
+<h2 id="events">Events</h2>
+<pre><code class="language-python">from mediavault import EventBus, EventType, MVDownloader
+
+bus = EventBus()
+dl = MVDownloader(events=bus)
+
+bus.on(EventType.DOWNLOAD_STARTED, lambda e: print(&quot;start&quot;, e.data[&quot;url&quot;]))
+bus.on(&quot;download_completed&quot;, lambda e: print(&quot;done&quot;, e.data[&quot;path&quot;]), once=True)
+
+def on_progress(event):
+    print(event.data.get(&quot;downloaded_bytes&quot;))
+
+dl.on(EventType.DOWNLOAD_PROGRESS, on_progress)
+</code></pre>
+<p>Event types: <code>download_started</code>, <code>download_progress</code>, <code>download_completed</code>,
+<code>download_failed</code>, <code>download_paused</code>, <code>download_resumed</code>, <code>download_cancelled</code>,
+<code>conversion_started</code>, <code>conversion_completed</code>, <code>conversion_failed</code>, <code>sync_started</code>,
+<code>sync_completed</code>.</p>
+<p>Handlers can be normal functions or coroutines. A failing handler is logged and saved in
+<code>bus.errors</code>; it never stops a download. Unknown event names raise <code>ValueError</code>.</p>
+<h2 id="webhooks">Webhooks</h2>
+<pre><code class="language-python">from mediavault import MVDownloader, WebhookSender
+
+sender = WebhookSender(&quot;https://example.com/hook&quot;, secret=&quot;my-secret&quot;)
+dl = MVDownloader(webhook=sender)
+</code></pre>
+<p>Each request is JSON with <code>id</code>, <code>event</code>, <code>created_at</code>, <code>timestamp</code> and <code>data</code>. With a
+secret, the header <code>X-MediaVault-Signature</code> is <code>sha256=HMAC(secret, timestamp + "." + body)</code>.
+Other headers: <code>X-MediaVault-Event</code>, <code>X-MediaVault-Delivery</code>, <code>X-MediaVault-Timestamp</code>.
+5xx, 408 and 429 responses are retried with backoff. Other 4xx responses stop.</p>
+<p>Verify on the receiver:</p>
+<pre><code class="language-python">from mediavault.webhook import verify_signature
+
+ok = verify_signature(secret, body, headers[&quot;X-MediaVault-Timestamp&quot;], headers[&quot;X-MediaVault-Signature&quot;])
+</code></pre>
+<h2 id="retry-policy">Retry policy</h2>
+<pre><code class="language-python">from mediavault.retry import RetryPolicy, classify_error, is_transient_error
+
+policy = RetryPolicy(max_attempts=4, base_delay=1.0, max_delay=30.0, jitter=0.25)
+result = policy.run(some_function, sleep=my_sleep)
+</code></pre>
+<p><code>classify_error</code> returns <code>transient</code>, <code>permanent</code> or <code>unknown</code>. Permanent errors such as
+<code>Invalid URL</code>, <code>403</code>, <code>private video</code>, <code>video unavailable</code> are not retried. <code>backoff_delays</code>
+returns the exponential delays with optional jitter.</p>
+<h2 id="subtitles">Subtitles</h2>
+<p>Text helpers: <code>detect_subtitle_format</code>, <code>parse_vtt</code>, <code>parse_ass</code>, <code>to_vtt</code>, <code>to_ass</code>,
+<code>convert_subtitle_text</code>. File helpers: <code>convert_subtitle_file</code>, <code>resync_subtitle_file</code>,
+<code>batch_convert_subtitles</code>.</p>
+<h2 id="rss-and-podcast">RSS and podcast</h2>
+<pre><code class="language-python">from mediavault import FeedManager, FeedStore, parse_feed
+
+store = FeedStore(&quot;feeds.json&quot;)
+entry = store.add(&quot;https://example.com/feed.xml&quot;, output_dir=&quot;podcasts&quot;, interval_minutes=60)
+manager = FeedManager(store)
+report = manager.check(entry[&quot;id&quot;], download=True, limit=2)
+</code></pre>
+<p><code>parse_feed</code> reads RSS 2.0, RSS 1.0 (RDF) and Atom. <code>FeedManager.check_due</code> downloads items
+whose interval has passed. History is in JSON lines.</p>
+<h2 id="playlist-and-channel-sync">Playlist and channel sync</h2>
+<pre><code class="language-python">from mediavault import MVDownloader, SyncManager
+
+manager = SyncManager(&quot;sync_jobs.json&quot;)
+job = manager.add(&quot;https://www.youtube.com/playlist?list=XXXX&quot;, kind=&quot;playlist&quot;, media_type=&quot;music&quot;)
+report = manager.sync(job[&quot;id&quot;], MVDownloader(output_dir=&quot;music&quot;))
+print(report[&quot;downloaded&quot;])
+</code></pre>
+<p><code>SyncManager</code> keeps seen item ids, isolates per-item errors and writes JSON lines history.</p>
+<h2 id="storage-manager">Storage manager</h2>
+<pre><code class="language-python">from mediavault import storage
+
+print(storage.report(&quot;downloads&quot;))
+groups = storage.find_duplicates(&quot;downloads&quot;)
+print(storage.cleanup(&quot;downloads&quot;, dry_run=True))
+</code></pre>
+<p><code>cleanup</code> defaults to <code>dry_run=True</code>. Pass <code>dry_run=False</code> to delete temp files and
+<code>remove_partial=True</code> to include <code>.part</code> and <code>.ytdl</code> files.</p>
+<h2 id="encryption">Encryption</h2>
+<pre><code class="language-python">from mediavault.crypto import decrypt_file, encrypt_archive, encrypt_file, decrypt_archive
+
+encrypt_file(&quot;movie.mp4&quot;, &quot;password&quot;)
+decrypt_file(&quot;movie.mp4.mvd&quot;, &quot;password&quot;)
+encrypt_archive(&quot;folder&quot;, &quot;password&quot;)
+</code></pre>
+<p>AES-GCM with a key from PBKDF2-HMAC-SHA256 (600,000 iterations by default). Each chunk has
+its own nonce and additional data. Needs <code>pip install "mediavault[crypto]"</code>. Passwords come
+from an argument or <code>MVD_ENCRYPTION_PASSWORD</code>; they are not stored.</p>
+<h2 id="cloud-backup">Cloud backup</h2>
+<pre><code class="language-python">from mediavault import CloudBackup, WebDAVProvider
+
+provider = WebDAVProvider(&quot;https://dav.example.com/files/me&quot;, &quot;user&quot;, &quot;password&quot;)
+backup = CloudBackup(provider, remote_prefix=&quot;mediavault&quot;)
+print(backup.upload_file(&quot;downloads/song.mp3&quot;))
+</code></pre>
+<p>Providers: <code>WebDAVProvider</code>, <code>DropboxProvider(access_token)</code>, <code>GoogleDriveProvider(access_token)</code>,
+<code>S3Provider(bucket)</code> (needs <code>boto3</code>). <code>CloudBackup</code> skips unchanged files, checks the remote
+size and keeps an index and history.</p>
+<h2 id="conversion-presets">Conversion presets</h2>
+<pre><code class="language-python">from mediavault import list_presets, save_preset, apply_preset, batch_convert
+
+print(list_presets().keys())
+save_preset(&quot;my_mp3&quot;, &quot;mp3&quot;, [&quot;-c:a&quot;, &quot;libmp3lame&quot;, &quot;-b:a&quot;, &quot;192k&quot;], audio_only=True)
+apply_preset(&quot;video.mp4&quot;, &quot;my_mp3&quot;)
+batch_convert([&quot;a.mp4&quot;, &quot;b.mp4&quot;], &quot;mp3_320&quot;, output_dir=&quot;audio&quot;, max_workers=2)
+</code></pre>
+<h2 id="ffmpeg-helpers">ffmpeg helpers</h2>
+<p>New in 2.4.0: <code>cut_segments</code>, <code>change_aspect_ratio</code>, <code>social_preset</code>, <code>fade</code>,
+<code>convert_codec</code>, <code>detect_silence</code>, <code>probe_duration</code>, <code>add_watermark(..., scale=...)</code>.</p>
+<h2 id="autostart">Autostart</h2>
+<pre><code class="language-python">from mediavault import enable_autostart, disable_autostart, autostart_status
+
+enable_autostart([&quot;gui&quot;])
+print(autostart_status())
+disable_autostart()
+</code></pre>
+<h2 id="configuration-export-and-import">Configuration export and import</h2>
+<pre><code class="language-python">from mediavault import export_config, import_config, redact_config
+
+export_config(&quot;settings.json&quot;)
+result = import_config(&quot;settings.json&quot;)
+print(result[&quot;applied&quot;], result[&quot;preserved&quot;], result[&quot;unknown&quot;])
+</code></pre>
+<p>Secrets (<code>telegram_token</code>, <code>webhook_secret</code>, <code>proxy</code>) are written as <code>***</code> unless
+<code>include_secrets=True</code>. Import keeps local secrets for <code>***</code> or empty values.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": [], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
